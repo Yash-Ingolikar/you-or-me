@@ -1,0 +1,271 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>You or Me? Cubbon Park arena test</title>
+<meta name="claude:search" content="A live 3D test of a stylised park arena for a two-player co-op game, with lawns, red gravel paths, lamps, a statue and a glasshouse. A slider moves the light from golden morning to a cursed purple night, a crowd of enemies can be added, and a button measures frames per second.">
+<style>
+html,body{margin:0;height:100%;background:#0d0b14;overflow:hidden;font:14px/1.4 system-ui,sans-serif;color:#fff}
+canvas{display:block}
+#hud{position:fixed;left:12px;top:10px;white-space:pre;text-shadow:0 1px 3px #000;font:13px/1.45 ui-monospace,monospace}
+#ui[hidden]{display:none}#ui{position:fixed;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;max-width:calc(100% - 24px)}
+#ui button,#ui select{font:inherit;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid #ffffff40;background:#1d1830cc;color:#fff;cursor:pointer}
+#ui button[aria-pressed=true]{background:#e8b04a;color:#1a1300;border-color:#e8b04a}
+#ui label{display:flex;gap:8px;align-items:center;background:#1d1830cc;padding:0 12px;min-height:40px;border-radius:8px}
+#ui input[type=range]{width:140px}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:18px}
+</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script></head>
+<body><div id="load">Loading the park…</div><div id="hud"></div>
+<div id="ui" hidden>
+  <button data-v="game" aria-pressed="true">Game camera</button><button data-v="wide">Wide</button><button data-v="plaza">Plaza</button>
+  <label>Curse <input id="curse" type="range" min="0" max="1" step="0.05" value="0"></label>
+  <label>Enemies <select id="crowd"><option>0</option><option selected>16</option><option>32</option></select></label>
+  <button id="bench">Run fps test</button>
+</div>
+<script type="module">
+// Renders a place GLB with its lighting look.
+// Stills: ?place=cubbon&curse=0..1&view=wide|game|plaza|north|close&cast=ash:Idle_Loop:0.5@x,z,deg;...&at=x,z
+// Live (fps test page): ?live=1, or data-live="1" on <html> in the published copy
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { lookAt, makeSky, GradeShader, softDot } from './look.js';
+
+const q = new URLSearchParams(location.search);
+const live = (q.get('live') ?? document.documentElement.dataset.live) === '1';
+const place = q.get('place') || 'cubbon';
+let view = q.get('view') || (live ? 'game' : 'wide'), curse = Number(q.get('curse') || 0);
+const base = q.get('models') || 'models', ASSETS = window.YOM_ASSETS || {};
+const urlOf = n => ASSETS[n] || `${base}/${n}.glb`;
+let W = innerWidth, H = innerHeight;
+const t0 = performance.now();
+
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !live, powerPreference: 'high-performance' });
+r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.setSize(W, H);
+r.toneMapping = THREE.ACESFilmicToneMapping;
+r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+document.body.appendChild(r.domElement);
+
+const scene = new THREE.Scene();
+const sky = makeSky(); scene.add(sky);
+scene.fog = new THREE.Fog(0xffffff, 30, 120);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 0.7); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, 3); sun.castShadow = true; scene.add(sun, sun.target);
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.04;
+let sunDir = new THREE.Vector3(0, 1, 0);
+
+const cam = new THREE.PerspectiveCamera(45, W / H, 0.1, 900);
+const [ax, az] = (q.get('at') || (live ? '0,8' : '0,6')).split(',').map(Number);
+const VIEWS = {
+  wide: { pos: [30, 24, 44], look: [0, 0, -3], fov: 45, shadow: 44 },
+  game: { pos: [ax, 10.5, az + 9.5], look: [ax, 0.6, az], fov: 45, shadow: 16 },
+  close: { pos: [ax, 5.0, az + 5.4], look: [ax, 0.7, az], fov: 40, shadow: 8 },
+  plaza: { pos: [3, 2.6, 17], look: [0, 2.6, 0], fov: 50, shadow: 26 },
+  north: { pos: [5, 5, 2], look: [0, 3, -37], fov: 50, shadow: 30 },
+};
+const focus = new THREE.Vector3();
+function setView(name) {
+  view = name; const v = VIEWS[name];
+  cam.fov = v.fov; cam.updateProjectionMatrix(); cam.position.set(...v.pos); focus.set(...v.look); cam.lookAt(focus);
+  const S = v.shadow; Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 260 });
+  sun.shadow.camera.updateProjectionMatrix();
+  const size = S > 20 ? 4096 : 2048;
+  if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  aimSun();
+}
+function aimSun() {
+  const t = new THREE.Vector3(focus.x, 0, focus.z);
+  sun.target.position.copy(t); sun.position.copy(t).addScaledVector(sunDir, 120);
+}
+
+// place
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const gltf = await loader.loadAsync(urlOf(place));
+const world = gltf.scene; scene.add(world);
+const lampMats = [], markers = {};
+world.traverse(o => {
+  if (o.userData && o.name && /^(SPAWN|GATE|COLLIDERS|LAMPS|BOUNDS)/.test(o.name)) markers[o.name] = o.userData;
+  if (!o.isMesh) return;
+  const n = o.name + ' ' + (o.material && o.material.name);
+  o.receiveShadow = true;
+  o.castShadow = !/Ground|Grass|Flower|Impostor|Far_/.test(n);
+  if (o.material?.name === 'MI_Lamp_Glow') lampMats.push(o.material);
+  if (o.material?.name?.startsWith('MI_Glasshouse_Glass')) { o.material.depthWrite = false; o.castShadow = false; }
+});
+const lampPts = JSON.parse(markers.LAMPS?.data || '[]');
+
+// lamp halos and ground light pools (additive, fade in with the lamps)
+const dot = softDot();
+const halos = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lampPts.flat(), 3)),
+  new THREE.PointsMaterial({ map: dot, size: 0.9, color: 0xffb860, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: dot, color: 0xffb060, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), lampPts.length);
+lampPts.forEach(([x, , z], i) => pools.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, 0.04, z)));
+scene.add(halos, pools);
+
+// curse motes (Kylian's green and purple) and ground mist
+const rnd = mulberry(5), N = 3000, mp = [], mc = [];
+for (let i = 0; i < N; i++) {
+  mp.push((rnd() - 0.5) * 80, 0.2 + rnd() * rnd() * 7, (rnd() - 0.5) * 80);
+  const c = new THREE.Color(rnd() < 0.5 ? 0x8dff6a : 0xb86cff); mc.push(c.r, c.g, c.b);
+}
+const motes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(mp, 3)).setAttribute('color', new THREE.Float32BufferAttribute(mc, 3)),
+  new THREE.PointsMaterial({ map: dot, size: 0.26, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+scene.add(motes);
+const mist = new THREE.InstancedMesh(new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: mistTexture(), color: 0x9a7fd0, transparent: true, depthWrite: false, opacity: 0 }), 90);
+for (let i = 0; i < 90; i++) mist.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3((rnd() - 0.5) * 84, 0.25 + rnd() * 0.9, (rnd() - 0.5) * 84),
+  new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6.28, 0)), new THREE.Vector3(1, 1, 1).multiplyScalar(0.8 + rnd() * 0.8)));
+mist.renderOrder = 2; scene.add(mist);
+
+// characters
+const mixers = [];
+const loadChar = n => loader.loadAsync(urlOf(n));
+function addChar(g, clipName, x, z, deg, time = 0) {
+  const root = skClone(g.scene); root.position.set(x, 0, z); root.rotation.y = THREE.MathUtils.degToRad(deg);
+  root.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; o.frustumCulled = false; } });
+  scene.add(root);
+  const clip = g.animations.find(a => a.name === clipName);
+  const m = new THREE.AnimationMixer(root);
+  if (clip) { m.clipAction(clip).play(); m.setTime(Number(time)); }
+  mixers.push(m); return root;
+}
+for (const spec of (q.get('cast') || '').split(';').filter(Boolean)) {
+  const [who, where = '0,20,180'] = spec.split('@');
+  const [n, clipName, time = 0] = who.split(':');
+  const [x, z, deg = 180] = where.split(',').map(Number);
+  addChar(await loadChar(n), clipName, x, z, deg, time);
+}
+
+// post: grade, bloom, then tone mapping in OutputPass
+const composer = new EffectComposer(r, new THREE.WebGLRenderTarget(W, H, { type: THREE.HalfFloatType, samples: 4 }));
+composer.setPixelRatio(r.getPixelRatio());
+composer.addPass(new RenderPass(scene, cam));
+const grade = new ShaderPass(GradeShader); composer.addPass(grade);
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.4, 0.55, 1.4); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+const pmrem = new THREE.PMREMGenerator(r);
+const envScene = new THREE.Scene(); const envSky = makeSky(); envScene.add(envSky);
+let envRT = null;
+
+function applyLook(c) {
+  const L = lookAt(place, c);
+  const el = THREE.MathUtils.degToRad(L.sunElev), az = THREE.MathUtils.degToRad(L.sunAzim);
+  sunDir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+  for (const s of [sky, envSky]) {
+    const u = s.material.uniforms;
+    u.top.value.copy(L.skyTop); u.horizon.value.copy(L.skyHorizon); u.bottom.value.copy(L.skyBottom);
+    u.glow.value.copy(L.sunGlow); u.sunDir.value.copy(sunDir);
+  }
+  aimSun();
+  sun.color.copy(L.sunColor); sun.intensity = L.sun;
+  hemi.color.copy(L.hemiSky); hemi.groundColor.copy(L.hemiGround); hemi.intensity = L.hemi;
+  scene.fog.color.copy(L.fog); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
+  envRT?.dispose(); envRT = pmrem.fromScene(envScene, 0.02); scene.environment = envRT.texture; scene.environmentIntensity = L.env;
+  r.toneMappingExposure = L.exposure;
+  grade.uniforms.saturation.value = L.saturation; grade.uniforms.tint.value.set(...L.tint); grade.uniforms.vignette.value = L.vignette;
+  bloom.strength = L.bloom;
+  for (const m of lampMats) m.emissiveIntensity = 0.3 + L.lamps * 7;
+  halos.material.opacity = L.lamps * 0.7; pools.material.opacity = L.lamps * 0.2;
+  halos.visible = pools.visible = L.lamps > 0.01;
+  motes.material.opacity = L.dust; motes.visible = L.dust > 0.01;
+  mist.material.opacity = L.mist * 0.6; mist.visible = L.mist > 0.01;
+}
+setView(view); applyLook(curse);
+const loadMs = performance.now() - t0;
+const stats = () => { const i = r.info.render; return { calls: i.calls, triangles: i.triangles, geometries: r.info.memory.geometries, textures: r.info.memory.textures }; };
+r.info.autoReset = false;
+
+if (!live) {
+  document.getElementById('load').remove();
+  const t1 = performance.now(); r.info.reset(); composer.render(); const renderMs = performance.now() - t1;
+  window.__info = { ...stats(), loadMs: Math.round(loadMs), renderMs: Math.round(renderMs), markers: Object.keys(markers), lamps: lampPts.length };
+  window.__ready = true;
+} else {
+  // ---------------------------------------------------------------- live test page
+  const hud = document.getElementById('hud'), ui = document.getElementById('ui');
+  const controls = new OrbitControls(cam, r.domElement); controls.enableDamping = true; controls.maxPolarAngle = 1.45;
+  const crowd = [];
+  const [ashG, anaG, zG, tG] = await Promise.all(['ash', 'ana', 'zombie_jogger', 'thief'].map(loadChar));
+  document.getElementById('load').remove(); ui.hidden = false;
+  addChar(ashG, 'Pistol_Idle_Loop', ax - 0.8, az, 200, 0); addChar(anaG, 'Idle_Loop', ax + 0.8, az, 160, 0.7);
+  function setCrowd(n) {
+    for (const c of crowd.splice(0)) { scene.remove(c.root); mixers.splice(mixers.indexOf(c.mixer), 1); }
+    for (let i = 0; i < n; i++) {
+      const zombie = i % 4 !== 3;
+      const root = addChar(zombie ? zG : tG, zombie ? 'Zombie_Walk_Fwd_Loop' : 'Crouch_Fwd_Loop', 0, 0, 0, rnd() * 2);
+      crowd.push({ root, mixer: mixers[mixers.length - 1], rad: 3.5 + rnd() * 6, ang: rnd() * 6.28, dir: rnd() < 0.5 ? 1 : -1, spd: zombie ? 0.7 : 1.2 });
+    }
+  }
+  setCrowd(Number(document.getElementById('crowd').value));
+  const press = name => ui.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === name));
+  ui.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { setView(b.dataset.v); controls.target.copy(focus); press(b.dataset.v); });
+  const slider = document.getElementById('curse'); slider.value = curse;
+  slider.oninput = () => { curse = Number(slider.value); applyLook(curse); };
+  document.getElementById('crowd').onchange = e => setCrowd(Number(e.target.value));
+  controls.target.copy(focus);
+  addEventListener('resize', () => { W = innerWidth; H = innerHeight; r.setSize(W, H); composer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); });
+
+  let frames = 0, last = performance.now(), prev = last, fps = 0, sway = 0, bench = null, result = '';
+  document.getElementById('bench').onclick = () => {
+    setView('game'); press('game'); bench = { steps: [0, 0.5, 1], i: -1, t: 0, times: [], out: [] }; result = 'testing, about 20 seconds…';
+  };
+  r.setAnimationLoop(() => {
+    const tnow = performance.now(), raw = (tnow - prev) / 1000, dt = Math.min(raw, 0.1); prev = tnow;
+    if (view === 'game') {
+      sway += dt * 0.25;
+      focus.set(ax + Math.sin(sway) * 3, 0.6, az + Math.cos(sway * 0.7) * 2);
+      cam.position.set(focus.x, 10.5, focus.z + 9.5); cam.lookAt(focus); aimSun();
+    } else controls.update();
+    for (const c of crowd) {
+      c.ang += c.dir * c.spd * dt / c.rad;
+      const x = ax + Math.cos(c.ang) * c.rad, z = az + Math.sin(c.ang) * c.rad;
+      c.root.position.set(x, 0, z);
+      c.root.lookAt(x - Math.sin(c.ang) * c.dir, 0, z + Math.cos(c.ang) * c.dir);
+    }
+    mixers.forEach(m => m.update(dt));
+    motes.rotation.y += dt * 0.01;
+    r.info.reset(); composer.render(); frames++;
+    const now = performance.now();
+    if (bench) {
+      bench.t += raw;
+      if (bench.i < 0 || bench.t > 6) {
+        if (bench.i >= 0 && bench.times.length) {
+          const ts = bench.times.slice().sort((a, b) => a - b), avg = ts.reduce((a, b) => a + b, 0) / ts.length;
+          bench.out.push({ curse: bench.steps[bench.i], fps: Math.round(1 / avg), low: Math.round(1 / ts[Math.floor(ts.length * 0.95)]) });
+        }
+        bench.i++; bench.t = 0; bench.times = [];
+        if (bench.i >= bench.steps.length) {
+          result = bench.out.map(o => `curse ${o.curse}: ${o.fps} fps (slowest 5%: ${o.low})`).join('\n');
+          window.__bench = { results: bench.out, size: [W, H, r.getPixelRatio()], characters: crowd.length + 2, gpu: gpuName() };
+          bench = null; slider.value = curse; applyLook(curse);
+        } else applyLook(bench.steps[bench.i]);
+      } else if (bench.t > 1) bench.times.push(raw);
+    }
+    if (now - last > 1000) { fps = frames * 1000 / (now - last); frames = 0; last = now; window.__fps = fps; }
+    const s = stats();
+    hud.textContent = `${fps.toFixed(0)} fps   ${W}×${H} @${r.getPixelRatio()}x\n${s.calls} draw calls   ${(s.triangles / 1000).toFixed(0)}k triangles   ${crowd.length + 2} characters` + (result ? `\n\n${result}` : '');
+  });
+  window.__ready = true;
+}
+function gpuName() { try { const gl = r.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; } catch { return 'unknown'; } }
+function mistTexture() {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), img = g.createImageData(S, S), r2 = mulberry(9);
+  const grid = Array.from({ length: 81 }, () => r2());
+  const sm = t => t * t * (3 - 2 * t), v = (a, b) => grid[(b % 9) * 9 + (a % 9)];
+  const at = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = sm(x - i), fy = sm(y - j); return (v(i, j) * (1 - fx) + v(i + 1, j) * fx) * (1 - fy) + (v(i, j + 1) * (1 - fx) + v(i + 1, j + 1) * fx) * fy; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const n = at(x / S * 8, y / S * 8) * 0.65 + at(x / S * 16 % 8, y / S * 16 % 8) * 0.35, d = Math.hypot(x - S / 2, y - S / 2) / (S / 2);
+    const a = Math.pow(Math.max(0, n - 0.42) * 1.9, 1.4) * Math.max(0, 1 - d * d), k = (y * S + x) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = 255; img.data[k + 3] = Math.min(255, a * 255);
+  }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+</script></body></html>
