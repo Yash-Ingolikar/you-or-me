@@ -1,0 +1,17 @@
+{
+  "name": "spike-server-tick",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY Gate 2 spike: can one Durable Object run the horde tick on the free plan?",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "bench": "node bench/bench.ts",
+    "dev": "wrangler dev --port 8787",
+    "bots": "node bots/bots.ts",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.175.0",
+    "typescript": "^5.9.0"
+  }
+}
