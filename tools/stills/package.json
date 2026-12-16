@@ -1,0 +1,7 @@
+{
+  "name": "yom-stills",
+  "private": true,
+  "description": "Renders character stills from the built GLBs with three.js in headless Chromium (the in-game look).",
+  "scripts": { "serve": "node serve.cjs" },
+  "dependencies": { "three": "0.187.0" }
+}
