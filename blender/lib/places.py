@@ -406,7 +406,7 @@ def export_place(path, root):
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True,
                               export_yup=True, export_apply=True, export_extras=True,
-                              export_gpu_instances=True, export_materials="EXPORT",
+                              export_gpu_instances=os.environ.get("YOM_GPU_INSTANCES", "1") == "1", export_materials="EXPORT",
                               export_image_format=os.environ.get("YOM_IMAGE_FORMAT", "WEBP"))
 
 
