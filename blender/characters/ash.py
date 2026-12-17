@@ -5,13 +5,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: F401  (loads mathutils)
 from mathutils import Vector
-import yom, garments as g, chars as c
+import yom, garments as g, chars as c, proportions
 from common_clips import HERO
 
 yom.reset()
 arm, body, ex = yom.load_base("male")
-m = c.Marks(arm)
 hair = yom.attach_rigged(arm, f"{yom.PATHS['hair']}/Hair_SimpleParted.gltf")[0]
+# smaller and cuter than the adult base (YOM_CUTE = adult, A, B or C; B is the default)
+proportions.reshape(arm, [body, hair, *ex.values()], os.environ.get("YOM_CUTE", "B"), ground_mesh=body)
+m = c.Marks(arm)
 hair.data.materials[0] = g.recolor(hair.data.materials[0], "MI_Ash_Hair", (0.78, 0.6, 0.3))
 ex["Eyebrows"].data.materials[0] = g.recolor(ex["Eyebrows"].data.materials[0], "MI_Ash_Brows", (0.45, 0.32, 0.17))
 
