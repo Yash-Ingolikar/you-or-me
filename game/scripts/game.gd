@@ -26,7 +26,8 @@ var cam: Camera3D
 var lamp_mats: Array = []
 var heroes: Array = []        # Node3D per hero
 var hero_aps: Array = []
-var hero_action := [{"clip": "", "t": 0.0}, {"clip": "", "t": 0.0}]
+var anims: Array = []         # HeroAnim per hero (legs + upper body layers)
+var face_t := [0.0, 0.0]      # keep facing the aim this long after an attack
 var spawns: Array = []
 var stick: Node3D
 var combat := Combat.new()
@@ -54,6 +55,8 @@ var auto_quit := -1.0
 var shake := 0.0
 var hud: Hud
 var marker_mat: ShaderMaterial
+var bar_quad: QuadMesh
+var bar_mat: ShaderMaterial
 var unit_plane: PlaneMesh
 var aim := {}                # local aim guides: cone, ring, line (ImmediateMesh), heal, revive
 var line_mat: StandardMaterial3D
@@ -126,8 +129,8 @@ func _on_partner() -> void:
 # ---------------------------------------------------------------- network messages
 
 @rpc("any_peer", "unreliable_ordered")
-func _hero_state(pos: Vector3, rot: float, clip: String) -> void:
-	partner_target = {"pos": pos, "rot": rot, "clip": clip}
+func _hero_state(pos: Vector3, rot: float, anim: Array) -> void:
+	partner_target = {"pos": pos, "rot": rot, "anim": anim}
 	stats.states += 1
 
 
@@ -234,6 +237,8 @@ func _local_hero(delta: float) -> void:
 		fire = ai.fire
 		want_heal = ai.heal
 		want_revive = ai.revive
+		if ai.drink:
+			_send_act("drink")
 	elif not typing:
 		if Input.is_key_pressed(KEY_W): dir.z -= 1
 		if Input.is_key_pressed(KEY_S): dir.z += 1
@@ -253,28 +258,48 @@ func _local_hero(delta: float) -> void:
 		revive_on = want_revive
 		_send_act("revive_on" if revive_on else "revive_off")
 	aim_vec = aim
-	var attacking: bool = hero_action[i].t > 0.0 and hero_action[i].clip in WEAPON_CLIPS.values()
-	var speed := HERO_SPEED * (0.55 if heal_on else 1.0) * (0.45 if attacking else 1.0)
-	if dir != Vector3.ZERO:
-		dir = dir.normalized()
-		var p := _flat(h.position) + Vector2(dir.x, dir.z) * speed * delta
-		p = Combat.resolve(p, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
-		var mate := _flat(heroes[other()].position)
-		if p.distance_to(mate) > LEASH:
-			p = mate + (p - mate).normalized() * LEASH
-		h.position = Vector3(p.x, 0, p.y)
-		h.rotation.y = atan2(dir.x, dir.z)
+	var attacking: bool = anims[i].busy(WEAPON_CLIPS.values())
+	var speed := HERO_SPEED * (0.55 if heal_on else 1.0) * (0.7 if attacking else 1.0)
 	var weapon: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
 	if fire and cool <= 0.0 and aim.length() > 0.1:
 		cool = Combat.WEAPONS[weapon].cool
-		h.rotation.y = atan2(aim.x, aim.y)
-		_start_action(i, WEAPON_CLIPS[weapon], 0.45)
+		face_t[i] = 0.45
+		anims[i].act(WEAPON_CLIPS[weapon])
 		_send_act(weapon, aim)
 	elif heal_on:
-		_start_action(i, "Spell_Simple_Shoot", 0.2)
+		anims[i].act("Spell_Simple_Shoot", false)
 	elif revive_on and _down(Combat.ASH):
-		_start_action(i, "Interact", 0.2)
-	_animate_hero(i, delta, dir != Vector3.ZERO)
+		anims[i].act("Interact", false)
+	if fire or heal_on:
+		face_t[i] = maxf(face_t[i], 0.15)
+	_move_hero(i, dir, aim, speed, delta, true)
+
+
+## Move a hero, keep it facing where it attacks (else where it walks), and set its legs.
+func _move_hero(i: int, dir: Vector3, aim: Vector2, speed: float, delta: float, leash: bool) -> void:
+	var h: Node3D = heroes[i]
+	face_t[i] = maxf(0.0, face_t[i] - delta)
+	var moving := dir != Vector3.ZERO and not _down(i)
+	if moving:
+		dir = dir.normalized()
+		var p := _flat(h.position) + Vector2(dir.x, dir.z) * speed * delta
+		p = Combat.resolve(p, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
+		var mate := _flat(heroes[1 - i].position)
+		if leash and p.distance_to(mate) > LEASH:
+			p = mate + (p - mate).normalized() * LEASH
+		h.position = Vector3(p.x, 0, p.y)
+	var facing_aim: bool = face_t[i] > 0.0 and aim.length() > 0.1
+	var want: float = atan2(aim.x, aim.y) if facing_aim else (atan2(dir.x, dir.z) if moving else h.rotation.y)
+	h.rotation.y = lerp_angle(h.rotation.y, want, minf(1.0, 20.0 * delta))
+	var a: HeroAnim = anims[i]
+	if _down(i):
+		a.set_base("Death01")
+	elif moving:
+		var fwd := Vector2(sin(h.rotation.y), cos(h.rotation.y))
+		a.set_base("Jog_Fwd", -1.0 if fwd.dot(Vector2(dir.x, dir.z)) < -0.3 else 1.0)
+	else:
+		a.set_base("Idle")
+	a.process(delta)
 
 
 func _partner_hero(delta: float) -> void:
@@ -283,29 +308,32 @@ func _partner_hero(delta: float) -> void:
 	if net.online and not partner_target.is_empty():
 		h.position = h.position.lerp(partner_target.pos, minf(1.0, 12.0 * delta))
 		h.rotation.y = lerp_angle(h.rotation.y, partner_target.rot, minf(1.0, 12.0 * delta))
-		if partner_target.clip != "":
-			_play(hero_aps[i], partner_target.clip)
+		if partner_target.anim is Array and partner_target.anim.size() == 4:
+			anims[i].apply_state(partner_target.anim)
+		anims[i].process(delta)
 		return
 	if net.online or is_client():
+		anims[i].process(delta)
 		return
 	# solo: the computer plays the other hero
 	var ai := _ai(i)
-	var moving: bool = ai.move != Vector3.ZERO and not _down(i)
-	if moving:
-		var p := _flat(h.position) + Vector2(ai.move.x, ai.move.z) * HERO_SPEED * 0.9 * delta
-		p = Combat.resolve(p, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
-		h.position = Vector3(p.x, 0, p.y)
-		h.rotation.y = atan2(ai.move.x, ai.move.z)
 	combat.set_heal(i, ai.heal)
 	combat.set_revive(i, ai.revive)
+	if ai.drink:
+		combat.drink(i)
 	var w: String = HERO_WEAPONS[i][0 if i == Combat.ANA else (0 if ai.close else 1)]
 	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0:
 		heroes[i].set_meta("cool", Combat.WEAPONS[w].cool)
-		h.rotation.y = atan2(ai.aim.x, ai.aim.y)
-		_start_action(i, WEAPON_CLIPS[w], 0.45)
+		face_t[i] = 0.45
+		anims[i].act(WEAPON_CLIPS[w])
 		combat.act(i, w, ai.aim)
+	elif ai.heal:
+		face_t[i] = 0.15
+		anims[i].act("Spell_Simple_Shoot", false)
+	elif ai.revive:
+		anims[i].act("Interact", false)
 	heroes[i].set_meta("cool", maxf(0.0, heroes[i].get_meta("cool", 0.0) - delta))
-	_animate_hero(i, delta, moving)
+	_move_hero(i, ai.move, ai.aim if not ai.heal else _flat(heroes[me()].position - h.position), HERO_SPEED * 0.9, delta, false)
 
 
 ## Simple computer control, used for the solo partner and for --autoplay test runs.
@@ -320,14 +348,19 @@ func _ai(i: int) -> Dictionary:
 		if d < best:
 			best = d
 			target = v.pos
-	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 1.9,
-		"heal": false, "revive": false}
-	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 1.9 else 1):
-		weapon_i = 0 if best < 1.9 else 1
+	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
+		"heal": false, "revive": false, "drink": false}
+	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 2.3 else 1):
+		weapon_i = 0 if best < 2.3 else 1
 		_update_slots()
 	var goal := mate_p
 	var keep := 2.5
 	if i == Combat.ANA:
+		if snap.size() > 4 and int(snap[2]) > 0 and (float(snap[3]) < 70.0 or float(snap[4]) < 45.0) \
+				and h.get_meta("drink_cd", 0.0) <= 0.0:
+			out.drink = true
+			h.set_meta("drink_cd", 3.0)
+		h.set_meta("drink_cd", maxf(0.0, h.get_meta("drink_cd", 0.0) - get_process_delta_time()))
 		if _down(Combat.ASH):
 			keep = 1.2
 			out.revive = me_p.distance_to(mate_p) < 2.0
@@ -343,46 +376,13 @@ func _ai(i: int) -> Dictionary:
 	return out
 
 
-func _start_action(i: int, clip: String, t: float) -> void:
-	if hero_action[i].clip != clip or hero_action[i].t < 0.1:
-		hero_aps[i].stop()
-	hero_action[i] = {"clip": clip, "t": t}
-
-
-func _animate_hero(i: int, delta: float, moving: bool) -> void:
-	var ap: AnimationPlayer = hero_aps[i]
-	hero_action[i].t -= delta
-	if _down(i):
-		if ap.current_animation != "Death01" and not ap.has_meta("dead"):
-			ap.play("Death01", 0.2)
-			ap.set_meta("dead", true)
-		return
-	ap.remove_meta("dead")
-	if hero_action[i].t > 0.0:
-		_play(ap, hero_action[i].clip)
-	else:
-		_play(ap, "Jog_Fwd" if moving else "Idle")
-
-
-func _play(ap: AnimationPlayer, clip: String) -> void:
-	if clip == "Death01":
-		if not ap.has_meta("dead"):
-			ap.play(clip, 0.2)
-			ap.set_meta("dead", true)
-		return
-	ap.remove_meta("dead")
-	if ap.current_animation != clip:
-		ap.play(clip, 0.15, CLIP_SPEED.get(clip, 1.0))
-
-
 func _send_state(delta: float) -> void:
 	send_timer += delta
 	if not net.online or send_timer < 0.05:
 		return
 	send_timer = 0.0
 	var h: Node3D = heroes[me()]
-	var ap: AnimationPlayer = hero_aps[me()]
-	_hero_state.rpc(h.position, h.rotation.y, "Death01" if _down(me()) else ap.current_animation)
+	_hero_state.rpc(h.position, h.rotation.y, anims[me()].state())
 
 
 # ---------------------------------------------------------------- drawing the stage
@@ -392,7 +392,7 @@ func _draw_stage(delta: float) -> void:
 		return
 	var seen := {}
 	var es: PackedFloat32Array = snap[8]
-	for j in range(0, es.size(), 7):
+	for j in range(0, es.size(), Combat.SNAP_STRIDE):
 		var id := int(es[j])
 		seen[id] = true
 		var v: Dictionary = enemy_views.get(id, {})
@@ -404,11 +404,16 @@ func _draw_stage(delta: float) -> void:
 		v.pos = Vector2(es[j + 2], es[j + 3])
 		v.rot = es[j + 4]
 		v.anim = int(es[j + 6])
+		v.bar.set_instance_shader_parameter("value", es[j + 5])
+		v.bar.visible = es[j + 5] < 0.999 or es[j + 7] > 0.5
+		v.potion.visible = es[j + 7] > 0.5
 	for id in enemy_views.keys():
 		if not seen.has(id):
 			var v: Dictionary = enemy_views[id]
 			enemy_views.erase(id)
 			v.marker.visible = false
+			v.bar.visible = false
+			v.potion.visible = false
 			v.wind_t = 0.0
 			v.ap.play("Death01", 0.1)
 			v.t = 1.4
@@ -449,6 +454,10 @@ func _draw_stage(delta: float) -> void:
 	var bob := sin(Time.get_ticks_msec() / 250.0) * 0.08
 	for m in pickup_views.values():
 		m.position.y = 0.4 + bob
+	for v in enemy_views.values():
+		if v.potion.visible:
+			v.potion.position.y = 2.55 + bob
+			v.potion.rotation.y += delta * 2.5
 	# thrown stones and cards (drawn on both screens; the host decides what they hit)
 	for id in shot_views.keys():
 		var s: Dictionary = shot_views[id]
@@ -546,8 +555,8 @@ func _fx(ev: Array) -> void:
 			if hi == me():
 				shake = 0.18
 				hud.hurt()
-			if hero_action[hi].t <= 0.0 or hero_action[hi].clip == "Hit_Chest":
-				_start_action(hi, "Hit_Chest", 0.3)
+			if not anims[hi].busy(WEAPON_CLIPS.values()):
+				anims[hi].act("Hit_Chest")
 		"down":
 			_say("%s is down!" % NAMES[ev[1]] + ("  Ana: hold E beside him" if ev[1] == 0 else ""), 3.0)
 		"revived":
@@ -555,7 +564,9 @@ func _fx(ev: Array) -> void:
 		"pickup":
 			_say("+1 potion", 1.0)
 		"drink":
-			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(1, 0.4, 0.6), 14, 0.5)
+			for h in heroes:
+				_puff(h.position + Vector3(0, 1.0, 0), Color(1, 0.4, 0.6), 14, 0.5)
+				_number(h.position + Vector3(0, 2.1, 0), int(Combat.POTION_HEAL), Color(0.45, 1.0, 0.55))
 		"wave":
 			_say("Wave %d of %d" % [ev[1], ev[2]], 2.0)
 		"clear":
@@ -567,7 +578,7 @@ func _fx(ev: Array) -> void:
 			heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
 			if not net.online and not is_client():
 				heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
-			hero_aps[i].remove_meta("dead")
+			anims[i].set_base("Idle")
 
 
 ## Where a lobbed stone is at time t (0..1) of its flight: out of the hand, up, and down on the target.
@@ -643,6 +654,10 @@ func _marker(color: Color, cone_cos: float, ring: float) -> MeshInstance3D:
 
 
 func _build_aim() -> void:
+	bar_quad = QuadMesh.new()
+	bar_quad.size = Vector2(1.1, 0.14)
+	bar_mat = ShaderMaterial.new()
+	bar_mat.shader = load("res://shaders/enemy_bar.gdshader")
 	unit_plane = PlaneMesh.new()
 	unit_plane.size = Vector2(2, 2)
 	marker_mat = ShaderMaterial.new()
@@ -798,7 +813,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if w < HERO_WEAPONS[me()].size():
 				weapon_i = w
 				_update_slots()
-		KEY_Q: _send_act("drink")
+		KEY_Q:
+			if me() == Combat.ANA:
+				_send_act("drink")
+			else:
+				_say("Only Ana can use healing potions (they heal you both)", 2.0)
 		KEY_ENTER, KEY_KP_ENTER:
 			if not is_client() and combat.state == "clear":
 				combat.reset()
@@ -890,8 +909,8 @@ func _spawn_heroes() -> void:
 		h.rotation.y = PI
 		heroes.append(h)
 		var ap: AnimationPlayer = h.find_child("AnimationPlayer", true, false)
-		ap.play("Idle")
 		hero_aps.append(ap)
+		anims.append(HeroAnim.make(h))
 		flash_mats.append(_flash_target(h))
 	# Ash's stick, held in his right hand
 	var sk: Skeleton3D = heroes[0].find_child("Skeleton3D", true, false)
@@ -953,10 +972,25 @@ func _pool_add(kind: int) -> void:
 	var marker := _marker(Color(1.0, 0.12, 0.08, 0.75), Combat.STRIKE_COS, 0.0)
 	marker.top_level = true
 	marker.visible = false
-	n.add_child(marker)
+	var flash := _flash_target(n)  # before the bar and potion are added: they never flash
+	var bar := MeshInstance3D.new()
+	bar.mesh = bar_quad
+	bar.material_override = bar_mat
+	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bar.position = Vector3(0, 2.1, 0)
+	bar.visible = false
+	n.add_child(bar)
+	var potion := MeshInstance3D.new()
+	potion.mesh = meshes.potion
+	potion.scale = Vector3.ONE * 0.9
+	potion.position = Vector3(0, 2.55, 0)
+	potion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	potion.visible = false
+	n.add_child(potion)
 	pools[kind].append({"node": n, "ap": n.find_child("AnimationPlayer", true, false), "kind": kind,
 		"pos": Vector2.ZERO, "rot": 0.0, "anim": 0, "t": 0.0, "marker": marker, "wind_t": 0.0, "wind_dur": 1.0,
-		"flash": _flash_target(n)})
+		"flash": flash, "bar": bar, "potion": potion})
+	n.add_child(marker)
 
 
 func _pool_take(kind: int) -> Dictionary:
@@ -1035,6 +1069,9 @@ func _shoot(path: String) -> void:
 			v.marker.global_rotation = Vector3(0, atan2(-0.78, 0.62), 0)
 			v.marker.set_instance_shader_parameter("fill", 0.6)
 			v.marker.visible = true
+			v.bar.set_instance_shader_parameter("value", 0.55)
+			v.bar.visible = true
+			v.potion.visible = true
 			break
 		for f in 3:
 			await get_tree().process_frame

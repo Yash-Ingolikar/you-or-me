@@ -32,6 +32,7 @@ func _init() -> void:
 	var c := fresh()
 	var waves_seen := 0
 	var far_hits := 0
+	var drops := 0
 	for f in 30 * 400:
 		for i in 2:
 			var d := nearest(c, c.heroes[i].pos)
@@ -45,6 +46,8 @@ func _init() -> void:
 		for ev in c.events:
 			if ev[0] == "wave":
 				waves_seen += 1
+			if ev[0] == "drop":
+				drops += 1
 			if ev[0] == "hurt":
 				var close := false
 				for e in c.enemies.values():
@@ -64,6 +67,7 @@ func _init() -> void:
 		print("  left: ", e.kind, " ", e.pos, " wp=", e.wp, " stun=", e.stun, " anim=", e.anim)
 	check(c.state == "clear", "a stage with both heroes fighting back gets cleared")
 	check(waves_seen == Combat.WAVES.size() and c.kills == total, "every wave spawns and every enemy can be killed")
+	check(drops >= Combat.WAVES.size() and drops <= Combat.WAVES.size() + 1, "about one potion per wave (%d dropped)" % drops)
 	check(far_hits == 0, "heroes only take damage from an enemy in reach (%d far hits)" % far_hits)
 
 	# 1b. no friendly fire: Ana's cards and Ash's stick and stones never hurt a hero
@@ -109,6 +113,15 @@ func _init() -> void:
 	c.set_hero_pos(1, c.heroes[0].pos + Vector2(9, 0))
 	c.step(1.0)
 	check(is_equal_approx(c.heroes[0].hp, 50.0 + Combat.HEAL_RATE), "no heal from far away")
+
+	# 4b. only Ana drinks potions, and one heals both heroes
+	c = fresh()
+	c.heroes[0].hp = 50.0
+	c.heroes[1].hp = 50.0
+	c.drink(0)
+	check(c.potions == 1 and c.heroes[0].hp == 50.0, "Ash cannot drink a healing potion")
+	c.drink(1)
+	check(c.potions == 0 and c.heroes[0].hp == 90.0 and c.heroes[1].hp == 90.0, "Ana's potion heals both heroes")
 
 	# 5. weapons belong to their hero, and the colliders push out
 	c = fresh()

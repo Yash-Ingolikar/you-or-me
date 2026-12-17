@@ -15,8 +15,9 @@ const KINDS := [
 const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
 ## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
 const WEAPONS := {
-	"stick": {"hero": ASH, "dmg": 34.0, "cool": 0.55, "reach": 2.1, "arc": 0.35, "stun": 0.35},  # arc: min cos of the swing
-	"stones": {"hero": ASH, "dmg": 26.0, "cool": 0.6, "range": 12.0, "lob": true, "splash": 1.3, "stun": 0.25},
+	# the stick out-reaches every Cubbon enemy by about a metre, swings wide and knocks back
+	"stick": {"hero": ASH, "dmg": 42.0, "cool": 0.5, "reach": 2.5, "arc": 0.1, "stun": 0.45, "knock": 1.0},  # arc: min cos of the swing
+	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.75, "range": 12.0, "lob": true, "splash": 1.1, "stun": 0.2},
 	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0, "stun": 0.0},
 }
 const HERO_HP := [150.0, 100.0]
@@ -29,8 +30,8 @@ const HEAL_RANGE := 5.0
 const REVIVE_TIME := 2.0
 const REVIVE_RANGE := 2.2
 const REVIVE_HP := 0.5
-const POTION_CHANCE := 0.18
-const POTION_HEAL := 40.0
+const CARRIERS_PER_WAVE := 1   # enemies marked with a potion; they always drop one (4 per stage)
+const POTION_HEAL := 40.0      # only Ana drinks; it heals both heroes
 const PICKUP_RANGE := 1.2
 const END_DELAY := 4.0
 
@@ -43,6 +44,7 @@ var wave := -1
 var to_spawn: Array = []     # kinds still to come in this wave
 var timer := 2.0
 var wave_live := false
+var carriers_left := 0
 var state := "fight"         # fight | clear | failed
 var kills := 0
 var contribution := [0.0, 0.0]
@@ -105,7 +107,7 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 			var e: Dictionary = enemies[id]
 			var to: Vector2 = e.pos - h.pos
 			if to.length() < w.reach + KINDS[e.kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > w.arc):
-				_damage(id, w.dmg, i, dir * 2.5, w.stun)
+				_damage(id, w.dmg, i, dir * w.knock * 5.0, w.stun)
 	elif w.get("lob", false):
 		var dist := clampf(aim.length(), 1.5, w.range)
 		var to: Vector2 = h.pos + dir * dist
@@ -127,12 +129,20 @@ func set_revive(i: int, on: bool) -> void:
 	heroes[i].reviving = on and i == ANA
 
 
+## Only Ana can drink a healing potion; it heals both heroes (a downed Ash still needs a revive).
 func drink(i: int) -> void:
-	var h: Dictionary = heroes[i]
-	if potions > 0 and not h.down and h.hp < h.max and state == "fight":
-		potions -= 1
-		h.hp = minf(h.max, h.hp + POTION_HEAL)
-		events.append(["drink", i])
+	if i != ANA or potions <= 0 or heroes[ANA].down or state != "fight":
+		return
+	var useful := false
+	for h in heroes:
+		useful = useful or (not h.down and h.hp < h.max)
+	if not useful:
+		return
+	potions -= 1
+	for h in heroes:
+		if not h.down:
+			h.hp = minf(h.max, h.hp + POTION_HEAL)
+	events.append(["drink", i])
 
 
 # ---------------------------------------------------------------- the stage, step by step
@@ -179,12 +189,17 @@ func _waves(dt: float) -> void:
 				var tmp: int = to_spawn[n]
 				to_spawn[n] = to_spawn[j]
 				to_spawn[j] = tmp
+			carriers_left = CARRIERS_PER_WAVE
 			events.append(["wave", wave + 1, WAVES.size()])
 	elif not to_spawn.is_empty() and timer <= 0.0:
 		var kind: int = to_spawn.pop_back()
 		var g: Vector2 = gates[rng.randi() % gates.size()]
+		# spread the potion carriers through the wave: each new enemy carries with chance left / (still to come)
+		var carrier := carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
+		if carrier:
+			carriers_left -= 1
 		enemies[_id()] = {"kind": kind, "pos": g, "hp": KINDS[kind].hp, "cool": 1.0, "rot": 0.0,
-			"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0)}
+			"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": carrier, "side": 0.0, "side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0)}
 		timer = SPAWN_GAP
 
 
@@ -355,9 +370,11 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float) -> voi
 		enemies.erase(id)
 		kills += 1
 		events.append(["die", id, e.kind, e.pos.x, e.pos.y])
-		# a guaranteed potion when Ash is down and there is none to revive him with
-		if rng.randf() < POTION_CHANCE or (heroes[ASH].down and potions == 0 and pickups.is_empty()):
-			pickups[_id()] = e.pos
+		# carriers always drop; plus a safety potion when Ash is down and there is none to revive him with
+		if e.get("carrier", false) or (heroes[ASH].down and potions == 0 and pickups.is_empty()):
+			var pid := _id()
+			pickups[pid] = e.pos
+			events.append(["drop", pid])
 
 
 func _hurt(i: int, amount: float) -> void:
@@ -401,12 +418,14 @@ static func resolve(p: Vector2, radius: float, circles: Array, boxes: Array, pla
 	return Vector2(clampf(p.x, -lim, lim), clampf(p.y, -lim, lim))
 
 
+const SNAP_STRIDE := 8  # numbers per enemy in a snapshot: id, kind, x, z, rot, hp, anim, carrier
+
 ## What the partner's game needs to draw the stage, sent about 15 times a second.
 func snapshot() -> Array:
 	var es := PackedFloat32Array()
 	for id in enemies:
 		var e: Dictionary = enemies[id]
-		es.append_array([id, e.kind, e.pos.x, e.pos.y, e.rot, e.hp / KINDS[e.kind].hp, e.anim])
+		es.append_array([id, e.kind, e.pos.x, e.pos.y, e.rot, e.hp / KINDS[e.kind].hp, e.anim, 1.0 if e.get("carrier", false) else 0.0])
 	var ps := PackedFloat32Array()
 	for id in pickups:
 		ps.append_array([id, pickups[id].x, pickups[id].y])

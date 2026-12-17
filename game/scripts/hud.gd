@@ -22,6 +22,7 @@ var slots_box: HBoxContainer
 var slot_panels: Array = []
 var potion_count: Label
 var potion_panel: PanelContainer
+var potion_word := ""
 var hint: Label
 var fps_label: Label
 var vignette: ColorRect
@@ -289,15 +290,16 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> vo
 		var p := _slot(ICONS[weapons[j]], "%d  %s" % [j + 1, labels[weapons[j]]], on, colors[hero])
 		slots_box.add_child(p)
 		slot_panels.append(p)
-	potion_panel = _slot(ICONS.potion, "Q  Healing potion", false, GOLD)
+	potion_word = "Q  Healing potion" if hero == 1 else "Healing potion (Ana drinks)"
+	potion_panel = _slot(ICONS.potion, potion_word, false, GOLD)
 	slots_box.add_child(potion_panel)
 	potion_count = potion_panel.get_child(0).get_child(1)
 	potion_count.add_theme_color_override("font_color", GOLD)
-	hint.text = "Pink bottles are healing potions (+40 health). Walk over them, Q to drink."
+	hint.text = "Enemies with a floating bottle always drop a healing potion. Either of you can pick it up."
 	if hero == 1:
-		hint.text += "\nHold right click near Ash to heal him. Ash down: hold E beside him."
+		hint.text += "\nQ: drink one, +40 health for you AND Ash.  Right click (hold) near Ash: heal.  Ash down: hold E beside him."
 	else:
-		hint.text += "\nThe stick hits inside the cone. Stones land on the circle and splash."
+		hint.text += "\nOnly Ana drinks them (heals you both).  Stick hits inside the cone; stones land on the circle."
 
 
 func _slot(icon: String, text: String, on: bool, accent: Color) -> PanelContainer:
@@ -360,7 +362,7 @@ func update(snap: Array, me: int, max_hp: Array, waves: int, delta: float, quali
 		c.mat.set_shader_parameter("grey", 1.0 if down else 0.0)
 	wave_label.text = "WAVE %d / %d     %d defeated" % [mini(int(snap[1]) + 1, waves), waves, int(snap[10])]
 	if potion_count:
-		potion_count.text = "Q  Healing potion  x%d" % int(snap[2])
+		potion_count.text = "%s  x%d" % [potion_word, int(snap[2])]
 
 
 func over_lobby(pos: Vector2) -> bool:
