@@ -112,12 +112,49 @@ func _init() -> void:
 
 	# 5. weapons belong to their hero, and the colliders push out
 	c = fresh()
-	c.enemies[99] = {"kind": 0, "pos": c.heroes[1].pos + Vector2(0, -1.5), "hp": 60.0, "cool": 1.0, "rot": 0.0, "anim": 0, "stun": 0.0, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO}
+	c.enemies[99] = {"kind": 0, "pos": c.heroes[1].pos + Vector2(0, -1.5), "hp": 60.0, "cool": 1.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO}
 	c.act(1, "stick", Vector2(0, -1))
 	check(c.enemies[99].hp == 60.0, "Ana cannot swing Ash's stick")
 	var p := Combat.resolve(Vector2(0.5, 0.2), 0.4, [], [[0, 0, 1.7, 1.1, 0]], 30.0)
 	check(absf(p.y) >= 1.5 - 0.001 or absf(p.x) >= 2.1 - 0.001, "the statue pedestal pushes heroes out")
 	check(Combat.resolve(Vector2(40, 0), 0.4, [], [], 30.0).x <= 29.6 + 0.001, "the play area keeps heroes in")
+
+	# 6. enemy hits telegraph: standing still gets you hit, stepping out dodges, a stagger cancels
+	for case in ["stay", "dodge", "stagger"]:
+		c = fresh()
+		var hp0: float = c.heroes[0].hp
+		c.enemies[50] = {"kind": 0, "pos": c.heroes[0].pos + Vector2(0, -1.2), "hp": 600.0, "cool": 0.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO}
+		c.timer = 99.0
+		c.step(0.05)
+		check(c.enemies[50].wind > 0.0 and c.heroes[0].hp == hp0, "%s: the jogger winds up before hitting" % case)
+		if case == "dodge":
+			c.set_hero_pos(0, c.heroes[0].pos + Vector2(0, 3.0))
+		if case == "stagger":
+			c.act(0, "stick", Vector2(0, -1))
+		for f in 14:
+			c.step(0.05)
+		if case == "stay":
+			check(c.heroes[0].hp == hp0 - Combat.KINDS[0].dmg, "stay: the hit lands after the wind-up")
+		else:
+			check(c.heroes[0].hp == hp0, "%s: no damage" % case)
+
+	# 7. a lobbed stone lands where aimed and splashes everyone near
+	c = fresh()
+	c.timer = 99.0
+	var at: Vector2 = c.heroes[0].pos + Vector2(0, -6)
+	for n in 3:
+		c.enemies[60 + n] = {"kind": 1, "pos": at + Vector2(n * 0.6 - 0.6, 0), "hp": 35.0, "cool": 9.0, "rot": 0.0, "anim": 0, "stun": 5.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO}
+	c.act(0, "stones", at - c.heroes[0].pos)
+	for f in 3:
+		c.step(0.05)
+	check(c.enemies[61].hp == 35.0, "a stone does nothing until it lands")
+	for f in 20:
+		c.step(0.05)
+	var hit_all := true
+	for n in 3:
+		if c.enemies.has(60 + n) and c.enemies[60 + n].hp >= 35.0:
+			hit_all = false
+	check(hit_all, "the splash hits all three thieves")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

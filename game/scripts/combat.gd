@@ -7,14 +7,17 @@ extends RefCounted
 const ASH := 0
 const ANA := 1
 const KIND_NAMES := ["jogger", "thief"]
+## windup: seconds an enemy telegraphs before its hit lands; step out of the red marker to dodge.
 const KINDS := [
-	{"hp": 60.0, "speed": 3.0, "dmg": 8.0, "reach": 1.3, "cool": 1.5, "radius": 0.4},   # zombie jogger
-	{"hp": 35.0, "speed": 4.8, "dmg": 5.0, "reach": 1.1, "cool": 1.0, "radius": 0.35},  # thief (goes for Ana)
+	{"hp": 60.0, "speed": 3.0, "dmg": 12.0, "reach": 1.4, "cool": 1.2, "radius": 0.4, "windup": 0.7},   # zombie jogger
+	{"hp": 35.0, "speed": 4.8, "dmg": 7.0, "reach": 1.2, "cool": 0.8, "radius": 0.35, "windup": 0.45},  # thief (goes for Ana)
 ]
+const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
+## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
 const WEAPONS := {
-	"stick": {"hero": ASH, "dmg": 34.0, "cool": 0.55, "reach": 2.1, "arc": 0.35},  # arc: min cos of the swing
-	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.45, "speed": 18.0, "range": 15.0},
-	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0},
+	"stick": {"hero": ASH, "dmg": 34.0, "cool": 0.55, "reach": 2.1, "arc": 0.35, "stun": 0.35},  # arc: min cos of the swing
+	"stones": {"hero": ASH, "dmg": 26.0, "cool": 0.6, "range": 12.0, "lob": true, "splash": 1.3, "stun": 0.25},
+	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0, "stun": 0.0},
 }
 const HERO_HP := [150.0, 100.0]
 const HERO_RADIUS := 0.45
@@ -88,12 +91,13 @@ func set_hero_pos(i: int, pos: Vector2) -> void:
 	heroes[i].pos = pos
 
 
-func act(i: int, weapon: String, dir: Vector2) -> void:
+## aim: from the hero to where the player points (its length sets how far a lobbed stone flies).
+func act(i: int, weapon: String, aim: Vector2) -> void:
 	var h: Dictionary = heroes[i]
 	var w: Dictionary = WEAPONS.get(weapon, {})
-	if state != "fight" or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 or dir.length() < 0.01:
+	if state != "fight" or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 or aim.length() < 0.01:
 		return
-	dir = dir.normalized()
+	var dir := aim.normalized()
 	h.cool = w.cool
 	if weapon == "stick":
 		events.append(["swing", i, dir.x, dir.y])
@@ -101,10 +105,17 @@ func act(i: int, weapon: String, dir: Vector2) -> void:
 			var e: Dictionary = enemies[id]
 			var to: Vector2 = e.pos - h.pos
 			if to.length() < w.reach + KINDS[e.kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > w.arc):
-				_damage(id, w.dmg, i, dir * 2.5)
+				_damage(id, w.dmg, i, dir * 2.5, w.stun)
+	elif w.get("lob", false):
+		var dist := clampf(aim.length(), 1.5, w.range)
+		var to: Vector2 = h.pos + dir * dist
+		var dur := lob_time(dist)
+		var id := _id()
+		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": true, "from": h.pos, "to": to, "t": 0.0, "dur": dur})
+		events.append(["lob", id, h.pos.x, h.pos.y, to.x, to.y, dur])
 	else:
 		var id := _id()
-		shots.append({"id": id, "hero": i, "weapon": weapon, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range})
+		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range})
 		events.append(["shot", id, weapon, h.pos.x, h.pos.y, dir.x, dir.y])
 
 
@@ -173,7 +184,7 @@ func _waves(dt: float) -> void:
 		var kind: int = to_spawn.pop_back()
 		var g: Vector2 = gates[rng.randi() % gates.size()]
 		enemies[_id()] = {"kind": kind, "pos": g, "hp": KINDS[kind].hp, "cool": 1.0, "rot": 0.0,
-			"anim": 0, "stun": 0.0, "side": 0.0, "side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0)}
+			"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0)}
 		timer = SPAWN_GAP
 
 
@@ -194,12 +205,21 @@ func _target(e: Dictionary) -> int:
 
 func _move_enemies(dt: float) -> void:
 	var list := enemies.values()
-	for e in list:
+	for id in enemies.keys():
+		var e: Dictionary = enemies[id]
 		var k: Dictionary = KINDS[e.kind]
 		e.cool = maxf(0.0, e.cool - dt)
 		if e.stun > 0.0:
 			e.stun -= dt
 			e.anim = 2
+			continue
+		if e.wind > 0.0:  # telegraphing: stands still, then the hit lands on whoever is still in front
+			e.wind -= dt
+			e.anim = 1
+			if e.wind <= 0.0:
+				_strike(id, e)
+				e.cool = k.cool
+				e.anim = 3
 			continue
 		var t := _target(e)
 		if t < 0:
@@ -212,11 +232,14 @@ func _move_enemies(dt: float) -> void:
 		var to: Vector2 = goal - e.pos
 		var dist := to.length()
 		if not e.wp and dist < k.reach + HERO_RADIUS:
-			e.anim = 1
 			e.rot = atan2(to.x, to.y)
 			if e.cool <= 0.0:
-				e.cool = k.cool
-				_hurt(t, k.dmg)
+				e.wind = k.windup
+				e.wdir = to / maxf(dist, 0.001)
+				e.anim = 1
+				events.append(["windup", id, k.windup, k.reach + HERO_RADIUS, e.wdir.x, e.wdir.y])
+			else:
+				e.anim = 3
 			continue
 		e.anim = 0
 		var move: Vector2 = to / maxf(dist, 0.001) * k.speed * dt
@@ -240,9 +263,35 @@ func _move_enemies(dt: float) -> void:
 				e.side_dir = to.orthogonal().normalized() * (1.0 if rng.randf() < 0.5 else -1.0)
 
 
+func _strike(id: int, e: Dictionary) -> void:
+	var k: Dictionary = KINDS[e.kind]
+	events.append(["strike", id])
+	for i in 2:
+		if heroes[i].down:
+			continue
+		var to: Vector2 = heroes[i].pos - e.pos
+		var d := to.length()
+		if d < k.reach + HERO_RADIUS + 0.15 and (d < 0.4 or to.normalized().dot(e.wdir) > STRIKE_COS):
+			_hurt(i, k.dmg)
+
+
+static func lob_time(dist: float) -> float:
+	return 0.3 + dist * 0.04
+
+
 func _move_shots(dt: float) -> void:
 	for s in shots.duplicate():
 		var w: Dictionary = WEAPONS[s.weapon]
+		if s.lob:
+			s.t += dt
+			if s.t >= s.dur:  # the stone lands: everyone in the splash is hit
+				for id in enemies.keys():
+					var e: Dictionary = enemies[id]
+					if e.pos.distance_to(s.to) < w.splash + KINDS[e.kind].radius:
+						_damage(id, w.dmg, s.hero, (e.pos - s.to).normalized() * 1.5, w.stun)
+				shots.erase(s)
+				events.append(["splash", s.id, s.to.x, s.to.y])
+			continue
 		var stride: float = w.speed * dt
 		s.pos += s.dir * stride
 		s.left -= stride
@@ -250,7 +299,7 @@ func _move_shots(dt: float) -> void:
 		for id in enemies:
 			var e: Dictionary = enemies[id]
 			if e.pos.distance_to(s.pos) < KINDS[e.kind].radius + 0.3:
-				_damage(id, w.dmg, s.hero, s.dir * 1.2)
+				_damage(id, w.dmg, s.hero, s.dir * 1.2, w.stun)
 				done = true
 				break
 		if done:
@@ -288,13 +337,20 @@ func _pickups() -> void:
 				break
 
 
-func _damage(id: int, amount: float, by: int, push: Vector2) -> void:
+func _damage(id: int, amount: float, by: int, push: Vector2, stun: float) -> void:
+	if not enemies.has(id):
+		return
 	var e: Dictionary = enemies[id]
 	e.hp -= amount
-	e.stun = 0.25
-	e.pos += push * 0.2
+	if stun > 0.0:
+		e.stun = stun
+		e.pos += push * 0.2
+		if e.wind > 0.0:
+			e.wind = 0.0
+			e.cool = KINDS[e.kind].cool * 0.5
+			events.append(["cancel", id])
 	contribution[by] += amount
-	events.append(["hit", id])
+	events.append(["hit", id, amount])
 	if e.hp <= 0.0:
 		enemies.erase(id)
 		kills += 1
@@ -309,7 +365,7 @@ func _hurt(i: int, amount: float) -> void:
 	if h.down:
 		return
 	h.hp = maxf(0.0, h.hp - amount)
-	events.append(["hurt", i])
+	events.append(["hurt", i, amount])
 	if h.hp <= 0.0:
 		h.down = true
 		h.heal = false

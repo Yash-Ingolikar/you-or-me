@@ -4,6 +4,7 @@ extends Node3D
 ## Each player moves their own hero on their own PC and sends its position (host = Ash, partner = Ana).
 ## Keys: WASD move, mouse aim, left click attack, 1/2 or wheel weapons, Q potion,
 ## Ana: hold right click to heal Ash, hold E beside him to revive. F1 quality, F2 look, Esc quit.
+## Build 5: aim guides on the ground, enemy wind-ups you can dodge, hit flashes and numbers, new HUD.
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb"]
@@ -12,7 +13,7 @@ const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
 const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
 const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot"}
 const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Shoot": 1.6, "Hit_Chest": 1.6,
-	"Zombie_Scratch": 1.4, "Punch_Jab": 1.3, "Interact": 1.0}
+	"Zombie_Scratch": 1.2, "Punch_Jab": 1.0, "Interact": 1.0}
 const HERO_SPEED := 4.5
 const LEASH := 15.0
 const SIM_DT := 1.0 / 30.0
@@ -51,18 +52,13 @@ var stats := {"snaps": 0, "states": 0, "events": 0}
 var autoplay := false
 var auto_quit := -1.0
 var shake := 0.0
-# HUD
-var bars: Array = []
-var wave_label: Label
-var banner: Label
-var banner_t := 0.0
-var slots_label: Label
-var potion_label: Label
-var hint_label: Label
-var fps_label: Label
-var lobby_status: Label
-var code_edit: LineEdit
-var lobby_box: Control
+var hud: Hud
+var marker_mat: ShaderMaterial
+var unit_plane: PlaneMesh
+var aim := {}                # local aim guides: cone, ring, line (ImmediateMesh), heal, revive
+var line_mat: StandardMaterial3D
+var flash_mats: Array = []   # per hero: overlay material for the red hit flash
+var aim_vec := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -74,15 +70,21 @@ func _ready() -> void:
 	var markers := _load_arena()
 	_spawn_heroes()
 	_make_meshes()
+	_build_aim()  # before the enemy pool: each enemy carries a wind-up marker
 	for k in 2:
 		for i in 12:
 			_pool_add(k)
 	combat.setup(markers.gates, spawns, markers.colliders, markers.play, 7)
-	_build_hud()
+	hud = Hud.new()
+	add_child(hud)
+	hud.setup(NAMES, COLORS, HERO_PATHS)
 	net = Net.new()
 	net.name = "Net"
 	add_child(net)
-	net.status_changed.connect(func(t): lobby_status.text = t; _auto_code())
+	hud.host_pressed.connect(func(): net.host())
+	hud.join_pressed.connect(func(c): net.join(c))
+	net.status_changed.connect(func(t): hud.lobby_status.text = t; _auto_code())
+	_update_slots()
 	net.partner_connected.connect(_on_partner)
 	net.partner_left.connect(func(): _say("Your partner left", 3.0))
 	set_quality("low")
@@ -195,9 +197,12 @@ func _process(delta: float) -> void:
 				snap_timer = 0.0
 				_snap.rpc(snap)
 	_draw_stage(delta)
+	_draw_aim()
 	_send_state(delta)
 	_camera(delta)
-	_update_hud(delta)
+	hud.update(snap, me(), Combat.HERO_HP, Combat.WAVES.size(), delta, quality)
+	if snap.size() > 7 and _down(Combat.ASH) and float(snap[7]) > 0.0:
+		hud.say("Reviving Ash... %d%%" % int(float(snap[7]) * 100.0), 0.2)
 	if auto_quit > 0.0:
 		auto_quit -= delta
 		if auto_quit <= 0.0:
@@ -216,7 +221,7 @@ func _local_hero(delta: float) -> void:
 	var i := me()
 	var h: Node3D = heroes[i]
 	cool = maxf(0.0, cool - delta)
-	var typing := code_edit != null and code_edit.has_focus()
+	var typing := hud != null and hud.code_edit.has_focus()
 	var dir := Vector3.ZERO
 	var aim := Vector2.ZERO
 	var fire := false
@@ -247,7 +252,9 @@ func _local_hero(delta: float) -> void:
 	if want_revive != revive_on:
 		revive_on = want_revive
 		_send_act("revive_on" if revive_on else "revive_off")
-	var speed := HERO_SPEED * (0.55 if heal_on else 1.0)
+	aim_vec = aim
+	var attacking: bool = hero_action[i].t > 0.0 and hero_action[i].clip in WEAPON_CLIPS.values()
+	var speed := HERO_SPEED * (0.55 if heal_on else 1.0) * (0.45 if attacking else 1.0)
 	if dir != Vector3.ZERO:
 		dir = dir.normalized()
 		var p := _flat(h.position) + Vector2(dir.x, dir.z) * speed * delta
@@ -401,6 +408,8 @@ func _draw_stage(delta: float) -> void:
 		if not seen.has(id):
 			var v: Dictionary = enemy_views[id]
 			enemy_views.erase(id)
+			v.marker.visible = false
+			v.wind_t = 0.0
 			v.ap.play("Death01", 0.1)
 			v.t = 1.4
 			dying.append(v)
@@ -410,7 +419,7 @@ func _draw_stage(delta: float) -> void:
 		n.position = n.position.lerp(Vector3(v.pos.x, 0, v.pos.y), k)
 		n.rotation.y = lerp_angle(n.rotation.y, v.rot, k)
 		var clip: String = ENEMY_CLIPS[v.kind][v.anim]
-		if v.ap.current_animation != clip:
+		if v.ap.current_animation != clip and not (v.anim == 1 and v.wind_t <= 0.0 and v.ap.is_playing()):
 			v.ap.play(clip, 0.15, CLIP_SPEED.get(clip, 1.0))
 	for v in dying.duplicate():
 		v.t -= delta
@@ -429,6 +438,9 @@ func _draw_stage(delta: float) -> void:
 			m.mesh = meshes.potion
 			add_child(m)
 			m.position = Vector3(ps[j + 1], 0.35, ps[j + 2])
+			var tag := _text3d("Healing potion +40", 44, Color(1, 0.78, 0.88))
+			m.add_child(tag)
+			tag.position = Vector3(0, 0.45, 0)
 			pickup_views[id] = m
 	for id in pickup_views.keys():
 		if not seen_p.has(id):
@@ -437,10 +449,17 @@ func _draw_stage(delta: float) -> void:
 	var bob := sin(Time.get_ticks_msec() / 250.0) * 0.08
 	for m in pickup_views.values():
 		m.position.y = 0.4 + bob
-		m.rotation.y += delta * 2.0
 	# thrown stones and cards (drawn on both screens; the host decides what they hit)
 	for id in shot_views.keys():
 		var s: Dictionary = shot_views[id]
+		if s.lob:
+			s.t += delta
+			s.node.position = _arc_point(s.from, s.to, minf(1.0, s.t / s.dur))
+			s.node.rotation.x += delta * 9.0
+			if s.t > s.dur + 0.5:
+				s.node.queue_free()
+				shot_views.erase(id)
+			continue
 		var step: float = s.speed * delta
 		s.node.position += s.dir * step
 		s.node.rotation.y += delta * 14.0
@@ -448,6 +467,14 @@ func _draw_stage(delta: float) -> void:
 		if s.left <= 0.0:
 			s.node.queue_free()
 			shot_views.erase(id)
+	# enemy wind-up markers fill up until the hit lands
+	for v in enemy_views.values():
+		if v.wind_t > 0.0:
+			v.marker.global_position = v.node.global_position + Vector3(0, 0.06, 0)
+			v.wind_t -= delta
+			v.marker.set_instance_shader_parameter("fill", clampf(1.0 - v.wind_t / v.wind_dur, 0.05, 1.0))
+			if v.wind_t <= 0.0:
+				v.marker.visible = false
 	# the curse creeps in as the waves go on
 	var target_curse := clampf(float(snap[1]) / 3.0, 0.0, 1.0) * 0.45 if snap[0] != "clear" else 0.5
 	if absf(target_curse - curse) > 0.002:
@@ -463,11 +490,23 @@ func _fx(ev: Array) -> void:
 	match ev[0]:
 		"shot":
 			var m := MeshInstance3D.new()
-			m.mesh = meshes.stone if ev[2] == "stones" else meshes.card
+			m.mesh = meshes.card
 			add_child(m)
 			m.position = Vector3(ev[3], 1.2, ev[4])
 			var w: Dictionary = Combat.WEAPONS[ev[2]]
-			shot_views[ev[1]] = {"node": m, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed)}
+			shot_views[ev[1]] = {"node": m, "lob": false, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed)}
+		"lob":
+			var m := MeshInstance3D.new()
+			m.mesh = meshes.stone
+			add_child(m)
+			var from := Vector3(ev[2], 0, ev[3])
+			m.position = _arc_point(from, Vector3(ev[4], 0, ev[5]), 0.0)
+			shot_views[ev[1]] = {"node": m, "lob": true, "from": from, "to": Vector3(ev[4], 0, ev[5]), "t": 0.0, "dur": float(ev[6])}
+		"splash":
+			if shot_views.has(ev[1]):
+				shot_views[ev[1]].node.queue_free()
+				shot_views.erase(ev[1])
+			_puff(Vector3(ev[2], 0.2, ev[3]), Color(0.62, 0.58, 0.5), 22, 0.5)
 		"shot_end":
 			if shot_views.has(ev[1]):
 				shot_views[ev[1]].node.queue_free()
@@ -476,14 +515,39 @@ func _fx(ev: Array) -> void:
 			var v: Dictionary = enemy_views.get(ev[1], {})
 			if not v.is_empty():
 				_puff(v.node.position + Vector3(0, 1.1, 0), Color(1, 0.9, 0.7), 6, 0.25)
+				_flash(v.flash, Color(1, 1, 1, 0.75))
+				if ev.size() > 2:
+					_number(v.node.position + Vector3(0, 2.0, 0), int(ev[2]), Color(1, 0.95, 0.75))
+		"windup":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty():
+				v.wind_dur = float(ev[2])
+				v.wind_t = v.wind_dur
+				v.marker.scale = Vector3(ev[3], 1, ev[3])
+				v.marker.global_position = v.node.global_position + Vector3(0, 0.06, 0)
+				v.marker.global_rotation = Vector3(0, atan2(ev[4], ev[5]), 0)
+				v.marker.set_instance_shader_parameter("fill", 0.05)
+				v.marker.visible = true
+				var clip: String = ENEMY_CLIPS[v.kind][1]
+				v.ap.play(clip, 0.1, CLIP_SPEED.get(clip, 1.0))
+				v.ap.seek(0.0, true)
+		"strike", "cancel":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty():
+				v.wind_t = 0.0
+				v.marker.visible = false
 		"die":
 			var c := Color(0.45, 0.05, 0.05) if ev[2] == 0 else Color(0.55, 0.3, 0.85)
 			_puff(Vector3(ev[3], 0.9, ev[4]), c, 28, 0.7)
 		"hurt":
-			if ev[1] == me():
-				shake = 0.15
-				if hero_action[me()].t <= 0.0:
-					_start_action(me(), "Hit_Chest", 0.25)
+			var hi: int = ev[1]
+			_flash(flash_mats[hi], Color(1, 0.1, 0.1, 0.6))
+			_number(heroes[hi].position + Vector3(0, 2.1, 0), int(ev[2]) if ev.size() > 2 else 0, Color(1, 0.3, 0.3))
+			if hi == me():
+				shake = 0.18
+				hud.hurt()
+			if hero_action[hi].t <= 0.0 or hero_action[hi].clip == "Hit_Chest":
+				_start_action(hi, "Hit_Chest", 0.3)
 		"down":
 			_say("%s is down!" % NAMES[ev[1]] + ("  Ana: hold E beside him" if ev[1] == 0 else ""), 3.0)
 		"revived":
@@ -504,6 +568,167 @@ func _fx(ev: Array) -> void:
 			if not net.online and not is_client():
 				heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
 			hero_aps[i].remove_meta("dead")
+
+
+## Where a lobbed stone is at time t (0..1) of its flight: out of the hand, up, and down on the target.
+static func _arc_point(from: Vector3, to: Vector3, t: float) -> Vector3:
+	var flat := Vector3(from.x, 0, from.z).lerp(Vector3(to.x, 0, to.z), t)
+	var dist := Vector2(to.x - from.x, to.z - from.z).length()
+	return flat + Vector3(0, lerpf(1.4, 0.15, t) + (1.0 + dist * 0.12) * 4.0 * t * (1.0 - t), 0)
+
+
+func _text3d(text: String, size: int, color: Color) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = size
+	l.outline_size = 8
+	l.pixel_size = 0.006
+	l.modulate = color
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.fixed_size = false
+	return l
+
+
+## A number that pops up and floats away: damage dealt (light) or taken (red).
+func _number(pos: Vector3, amount: int, color: Color) -> void:
+	if amount <= 0:
+		return
+	var l := _text3d(str(amount), 64, color)
+	add_child(l)
+	l.position = pos + Vector3(randf_range(-0.3, 0.3), 0, 0)
+	var tw := l.create_tween().set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y + 0.9, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 0.7).set_delay(0.2)
+	tw.tween_property(l, "outline_modulate:a", 0.0, 0.7).set_delay(0.2)
+	tw.chain().tween_callback(l.queue_free)
+
+
+## Everything needed to flash a character a colour for a moment (overlay only while flashing).
+func _flash_target(n: Node3D) -> Dictionary:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1, 1, 1, 0)
+	return {"mat": mat, "meshes": n.find_children("*", "MeshInstance3D", true, false), "tween": null}
+
+
+func _flash(f: Dictionary, color: Color) -> void:
+	if f.tween and f.tween.is_valid():
+		f.tween.kill()
+	for m in f.meshes:
+		(m as GeometryInstance3D).material_overlay = f.mat
+	f.mat.albedo_color = color
+	var tw := create_tween()
+	tw.tween_property(f.mat, "albedo_color:a", 0.0, 0.22)
+	tw.tween_callback(func():
+		for m in f.meshes:
+			if is_instance_valid(m):
+				(m as GeometryInstance3D).material_overlay = null)
+	f.tween = tw
+
+
+# ---------------------------------------------------------------- aim guides on the ground
+
+func _marker(color: Color, cone_cos: float, ring: float) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = unit_plane
+	m.material_override = marker_mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.set_instance_shader_parameter("color", color)
+	m.set_instance_shader_parameter("cone_cos", cone_cos)
+	m.set_instance_shader_parameter("ring", ring)
+	m.set_instance_shader_parameter("fill", 1.0)
+	return m
+
+
+func _build_aim() -> void:
+	unit_plane = PlaneMesh.new()
+	unit_plane.size = Vector2(2, 2)
+	marker_mat = ShaderMaterial.new()
+	marker_mat.shader = load("res://shaders/ground_marker.gdshader")
+	line_mat = StandardMaterial3D.new()
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	line_mat.vertex_color_use_as_albedo = true
+	line_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	line_mat.no_depth_test = true
+	line_mat.render_priority = 1
+	var stick_reach: float = Combat.WEAPONS.stick.reach + 0.35
+	aim.cone = _marker(Color(1, 1, 1, 0.35), Combat.WEAPONS.stick.arc, 0.0)
+	aim.cone.scale = Vector3(stick_reach, 1, stick_reach)
+	aim.ring = _marker(Color(1, 1, 1, 0.85), -1.0, 0.14)
+	var splash: float = Combat.WEAPONS.stones.splash
+	aim.ring.scale = Vector3(splash, 1, splash)
+	aim.heal = _marker(Color(0.35, 1.0, 0.55, 0.7), -1.0, 0.03)
+	aim.heal.scale = Vector3(Combat.HEAL_RANGE, 1, Combat.HEAL_RANGE)
+	aim.revive = _marker(Color(1.0, 0.82, 0.4, 0.8), -1.0, 0.0)
+	aim.revive.scale = Vector3(Combat.REVIVE_RANGE, 1, Combat.REVIVE_RANGE)
+	var line := MeshInstance3D.new()
+	line.mesh = ImmediateMesh.new()
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim.line = line
+	for k in ["cone", "ring", "heal", "revive", "line"]:
+		add_child(aim[k])
+		aim[k].visible = false
+
+
+func _draw_aim() -> void:
+	var i := me()
+	var h: Node3D = heroes[i]
+	var hp := _flat(h.position)
+	var w: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
+	var alive: bool = snap.size() > 7 and snap[0] == "fight" and not _down(i)
+	var dir := aim_vec.normalized() if aim_vec.length() > 0.1 else Vector2(sin(h.rotation.y), cos(h.rotation.y))
+	var im: ImmediateMesh = aim.line.mesh
+	im.clear_surfaces()
+	aim.cone.visible = alive and w == "stick"
+	aim.ring.visible = alive and w == "stones"
+	aim.line.visible = alive and w != "stick"
+	if aim.cone.visible:
+		aim.cone.position = h.position + Vector3(0, 0.06, 0)
+		aim.cone.rotation.y = atan2(dir.x, dir.y)
+		var in_reach := false
+		for v in enemy_views.values():
+			var to: Vector2 = v.pos - hp
+			if to.length() < Combat.WEAPONS.stick.reach + 0.4 and to.normalized().dot(dir) > Combat.WEAPONS.stick.arc:
+				in_reach = true
+				break
+		aim.cone.set_instance_shader_parameter("color", Color(1.0, 0.6, 0.15, 0.6) if in_reach else Color(1, 1, 1, 0.3))
+	if w == "stones" and alive:
+		var dist := clampf(aim_vec.length(), 1.5, Combat.WEAPONS.stones.range)
+		var to3 := Vector3(hp.x + dir.x * dist, 0, hp.y + dir.y * dist)
+		aim.ring.position = to3 + Vector3(0, 0.06, 0)
+		var pts := PackedVector3Array()
+		for k in 25:
+			pts.append(_arc_point(h.position, to3, k / 24.0))
+		_ribbon(im, pts, dir, 0.05, 0.85)
+	elif w == "cards" and alive:
+		var pts := PackedVector3Array()
+		for k in 2:
+			var d: float = lerpf(0.6, Combat.WEAPONS.cards.range, k)
+			pts.append(Vector3(hp.x + dir.x * d, 0.07, hp.y + dir.y * d))
+		_ribbon(im, pts, dir, 0.06, 0.7)
+	aim.heal.visible = i == Combat.ANA and heal_on and alive
+	if aim.heal.visible:
+		aim.heal.position = h.position + Vector3(0, 0.05, 0)
+	aim.revive.visible = _down(Combat.ASH) and snap.size() > 7 and snap[0] == "fight"
+	if aim.revive.visible:
+		aim.revive.position = heroes[Combat.ASH].position + Vector3(0, 0.05, 0)
+		aim.revive.set_instance_shader_parameter("fill", maxf(0.02, float(snap[7])))
+
+
+## A flat strip through the points, fading out towards the end.
+func _ribbon(im: ImmediateMesh, pts: PackedVector3Array, dir: Vector2, width: float, alpha: float) -> void:
+	var side := Vector3(-dir.y, 0, dir.x) * width
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, line_mat)
+	for k in pts.size():
+		var f := float(k) / maxf(1.0, pts.size() - 1)
+		im.surface_set_color(Color(1, 1, 1, alpha * (1.0 - f * 0.6)))
+		im.surface_add_vertex(pts[k] - side)
+		im.surface_set_color(Color(1, 1, 1, alpha * (1.0 - f * 0.6)))
+		im.surface_add_vertex(pts[k] + side)
+	im.surface_end()
 
 
 func _puff(pos: Vector3, color: Color, amount: int, life: float) -> void:
@@ -553,7 +778,7 @@ func _mouse_ground() -> Vector2:
 
 
 func _over_ui() -> bool:
-	return lobby_box.get_global_rect().grow(6).has_point(get_viewport().get_mouse_position())
+	return hud.over_lobby(get_viewport().get_mouse_position())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -667,6 +892,7 @@ func _spawn_heroes() -> void:
 		var ap: AnimationPlayer = h.find_child("AnimationPlayer", true, false)
 		ap.play("Idle")
 		hero_aps.append(ap)
+		flash_mats.append(_flash_target(h))
 	# Ash's stick, held in his right hand
 	var sk: Skeleton3D = heroes[0].find_child("Skeleton3D", true, false)
 	var att := BoneAttachment3D.new()
@@ -724,8 +950,13 @@ func _pool_add(kind: int) -> void:
 	var n: Node3D = load(ENEMY_PATHS[kind]).instantiate()
 	add_child(n)
 	n.visible = false
+	var marker := _marker(Color(1.0, 0.12, 0.08, 0.75), Combat.STRIKE_COS, 0.0)
+	marker.top_level = true
+	marker.visible = false
+	n.add_child(marker)
 	pools[kind].append({"node": n, "ap": n.find_child("AnimationPlayer", true, false), "kind": kind,
-		"pos": Vector2.ZERO, "rot": 0.0, "anim": 0, "t": 0.0})
+		"pos": Vector2.ZERO, "rot": 0.0, "anim": 0, "t": 0.0, "marker": marker, "wind_t": 0.0, "wind_dur": 1.0,
+		"flash": _flash_target(n)})
 
 
 func _pool_take(kind: int) -> Dictionary:
@@ -755,135 +986,17 @@ static func _flat(v: Vector3) -> Vector2:
 	return Vector2(v.x, v.z)
 
 
-# ---------------------------------------------------------------- HUD
-
-func _label(parent: Node, size: int) -> Label:
-	var l := Label.new()
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 6)
-	parent.add_child(l)
-	return l
-
-
-## Stretch a label across the screen at a height (fraction of the screen plus pixels), text centred.
-func _wide(l: Label, frac: float, px: float) -> void:
-	l.anchor_left = 0.0
-	l.anchor_right = 1.0
-	l.anchor_top = frac
-	l.anchor_bottom = frac
-	l.offset_top = px
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-func _build_hud() -> void:
-	var layer := CanvasLayer.new()
-	add_child(layer)
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(root)
-	# both health bars, top centre
-	var top := HBoxContainer.new()
-	root.add_child(top)
-	top.anchor_right = 1.0
-	top.offset_top = 12.0
-	top.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_theme_constant_override("separation", 40)
-	for i in 2:
-		var box := VBoxContainer.new()
-		top.add_child(box)
-		var name_l := _label(box, 18)
-		name_l.text = NAMES[i]
-		var bg := ColorRect.new()
-		bg.color = Color(0, 0, 0, 0.55)
-		bg.custom_minimum_size = Vector2(300, 16)
-		box.add_child(bg)
-		var fg := ColorRect.new()
-		fg.color = COLORS[i]
-		fg.size = Vector2(300, 16)
-		bg.add_child(fg)
-		bars.append({"fg": fg, "name": name_l})
-	wave_label = _label(root, 18)
-	_wide(wave_label, 0.0, 66.0)
-	banner = _label(root, 34)
-	_wide(banner, 0.32, 0.0)
-	# weapons and potions, bottom centre
-	var bottom := VBoxContainer.new()
-	root.add_child(bottom)
-	bottom.anchor_left = 0.0
-	bottom.anchor_right = 1.0
-	bottom.anchor_top = 1.0
-	bottom.anchor_bottom = 1.0
-	bottom.offset_top = -100.0
-	bottom.offset_bottom = -8.0
-	slots_label = _label(bottom, 22)
-	slots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	potion_label = _label(bottom, 18)
-	potion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint_label = _label(bottom, 14)
-	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fps_label = _label(root, 13)
-	fps_label.anchor_top = 1.0
-	fps_label.anchor_bottom = 1.0
-	fps_label.offset_left = 12.0
-	fps_label.offset_top = -112.0
-	# lobby: host or join, bottom left
-	lobby_box = HBoxContainer.new()
-	root.add_child(lobby_box)
-	lobby_box.anchor_top = 1.0
-	lobby_box.anchor_bottom = 1.0
-	lobby_box.offset_left = 12.0
-	lobby_box.offset_top = -150.0
-	lobby_box.offset_bottom = -118.0
-	var host_btn := Button.new()
-	host_btn.text = "Host"
-	host_btn.pressed.connect(func(): net.host(); host_btn.release_focus())
-	lobby_box.add_child(host_btn)
-	code_edit = LineEdit.new()
-	code_edit.placeholder_text = "room code"
-	code_edit.custom_minimum_size = Vector2(110, 0)
-	lobby_box.add_child(code_edit)
-	var join_btn := Button.new()
-	join_btn.text = "Join"
-	join_btn.pressed.connect(func(): net.join(code_edit.text); join_btn.release_focus(); code_edit.release_focus())
-	lobby_box.add_child(join_btn)
-	lobby_status = _label(lobby_box, 14)
-	lobby_status.text = "Playing solo. Host or Join to play together"
-	_update_slots()
-
+# ---------------------------------------------------------------- HUD (see hud.gd)
 
 func _update_slots() -> void:
-	var ws: Array = HERO_WEAPONS[me()]
-	weapon_i = mini(weapon_i, ws.size() - 1)
-	var parts := PackedStringArray()
-	for j in ws.size():
-		var t := "%d %s" % [j + 1, WEAPON_NAMES[ws[j]]]
-		parts.append("[ %s ]" % t if j == weapon_i else t)
-	slots_label.text = "   ".join(parts)
-	hint_label.text = "WASD move   mouse aim   left click attack   Q potion" + (
-		"   right click (hold) heal Ash   E (hold) revive" if me() == Combat.ANA else "   1/2 or wheel: weapon")
+	if hud == null:
+		return
+	weapon_i = mini(weapon_i, HERO_WEAPONS[me()].size() - 1)
+	hud.set_slots(HERO_WEAPONS[me()], weapon_i, WEAPON_NAMES, me())
 
 
 func _say(text: String, t: float) -> void:
-	banner.text = text
-	banner_t = t
-
-
-func _update_hud(delta: float) -> void:
-	banner_t -= delta
-	banner.visible = banner_t > 0.0
-	if snap.size() > 7:
-		for i in 2:
-			var frac := clampf(float(snap[3 + i]) / Combat.HERO_HP[i], 0.0, 1.0)
-			bars[i].fg.size.x = 300.0 * frac
-			bars[i].name.text = NAMES[i] + (" (you)" if i == me() else "") + ("  DOWN" if _down(i) else "")
-		wave_label.text = "Wave %d / %d    defeated %d" % [int(snap[1]) + 1, Combat.WAVES.size(), int(snap[10])]
-		potion_label.text = "Potions: %d" % int(snap[2])
-		if _down(Combat.ASH) and float(snap[7]) > 0.0:
-			banner.text = "Reviving Ash... %d%%" % int(float(snap[7]) * 100.0)
-			banner.visible = true
-	fps_label.text = "%d fps  %s quality (F1)" % [Engine.get_frames_per_second(), quality]
+	hud.say(text, t)
 
 
 # ---------------------------------------------------------------- test helpers
@@ -910,6 +1023,21 @@ func _shoot(path: String) -> void:
 		if arg.begins_with("--shot-after="):
 			wait = float(arg.trim_prefix("--shot-after="))
 	await get_tree().create_timer(wait).timeout
+	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
+		for id in enemy_views:
+			var v: Dictionary = enemy_views[id]
+			enemy_views.erase(id)  # a frozen copy placed in front of Ash, for the picture only
+			v.node.position = heroes[0].position + Vector3(1.5, 0, -1.2)
+			v.node.rotation.y = atan2(-1.5, 1.2)
+			_fx(["windup", -1, 30.0, 1.85, -0.78, 0.62])
+			v.marker.scale = Vector3(1.85, 1, 1.85)
+			v.marker.global_position = v.node.position + Vector3(0, 0.06, 0)
+			v.marker.global_rotation = Vector3(0, atan2(-0.78, 0.62), 0)
+			v.marker.set_instance_shader_parameter("fill", 0.6)
+			v.marker.visible = true
+			break
+		for f in 3:
+			await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
