@@ -205,11 +205,10 @@ func _move_enemies(dt: float) -> void:
 		if t < 0:
 			e.anim = 3
 			continue
-		var goal: Vector2 = heroes[t].pos
-		if e.wp:
-			goal = e.waypoint
-			if e.pos.distance_to(goal) < 1.0:
-				e.wp = false
+		# walk in through the gate first; only then chase (the old order let an enemy "hit" from the gate)
+		if e.wp and e.pos.distance_to(e.waypoint) < 1.0:
+			e.wp = false
+		var goal: Vector2 = e.waypoint if e.wp else heroes[t].pos
 		var to: Vector2 = goal - e.pos
 		var dist := to.length()
 		if not e.wp and dist < k.reach + HERO_RADIUS:

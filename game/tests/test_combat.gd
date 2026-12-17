@@ -31,6 +31,7 @@ func _init() -> void:
 	# 1. a whole stage with both heroes standing and fighting back
 	var c := fresh()
 	var waves_seen := 0
+	var far_hits := 0
 	for f in 30 * 400:
 		for i in 2:
 			var d := nearest(c, c.heroes[i].pos)
@@ -44,6 +45,13 @@ func _init() -> void:
 		for ev in c.events:
 			if ev[0] == "wave":
 				waves_seen += 1
+			if ev[0] == "hurt":
+				var close := false
+				for e in c.enemies.values():
+					if e.pos.distance_to(c.heroes[ev[1]].pos) < Combat.KINDS[e.kind].reach + Combat.HERO_RADIUS + 0.3:
+						close = true
+				if not close:
+					far_hits += 1
 		c.events.clear()
 		if c.state != "fight":
 			break
@@ -56,6 +64,16 @@ func _init() -> void:
 		print("  left: ", e.kind, " ", e.pos, " wp=", e.wp, " stun=", e.stun, " anim=", e.anim)
 	check(c.state == "clear", "a stage with both heroes fighting back gets cleared")
 	check(waves_seen == Combat.WAVES.size() and c.kills == total, "every wave spawns and every enemy can be killed")
+	check(far_hits == 0, "heroes only take damage from an enemy in reach (%d far hits)" % far_hits)
+
+	# 1b. no friendly fire: Ana's cards and Ash's stick and stones never hurt a hero
+	c = fresh()
+	c.set_hero_pos(0, c.heroes[1].pos + Vector2(0, -1.0))
+	c.act(1, "cards", Vector2(0, -1))
+	c.act(0, "stick", Vector2(0, 1))
+	for f in 30:
+		c.step(1.0 / 30.0)
+	check(c.heroes[0].hp == Combat.HERO_HP[0] and c.heroes[1].hp == Combat.HERO_HP[1], "no friendly fire")
 
 	# 2. Ana going down fails the stage, then it restarts
 	c = fresh()
