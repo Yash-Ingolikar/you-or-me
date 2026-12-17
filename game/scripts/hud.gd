@@ -7,7 +7,10 @@ signal host_pressed
 signal join_pressed(code: String)
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
-	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg"}
+	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
+	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg"}
+## right-click ability per hero: icon, name, slot colour
+const ABILITY := [["guard", "Guard", Color(0.45, 0.72, 1.0)], ["heal", "Heal Ash", Color(0.4, 1.0, 0.6)]]
 const PANEL := Color(0.07, 0.08, 0.11, 0.72)
 const TEXT := Color(0.96, 0.95, 0.92)
 const DIM := Color(0.75, 0.76, 0.8)
@@ -16,14 +19,21 @@ const GOLD := Color(1.0, 0.82, 0.42)
 var root: Control
 var cards: Array = []        # per hero: {portrait, bar, ghost, hp_label, name_label, shown, ghost_v, ghost_wait}
 var wave_label: Label
+var stage_label: Label
+var boss_box: VBoxContainer
+var boss_name: Label
+var boss_bar: ProgressBar
+var boss_ghost: ProgressBar
+var boss_ghost_v := 1.0
+var ability := {}            # the right-click slot: {root, frame, img, count, label}
+var ability_held := false
+var potion := {}
+var tips: PanelContainer
+var tips_box: VBoxContainer
+var tips_word: Label
 var banner: Label
 var banner_t := 0.0
 var slots_box: HBoxContainer
-var slot_panels: Array = []
-var potion_count: Label
-var potion_panel: PanelContainer
-var potion_word := ""
-var hint: Label
 var fps_label: Label
 var vignette: ColorRect
 var hurt_t := 0.0
@@ -50,15 +60,40 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	root.add_child(vignette)
 	for i in 2:
 		cards.append(_hero_card(i, hero_paths[i]))
-	# wave, top centre
+	# stage and wave, top centre
 	var pill := _panel(Color(0.07, 0.08, 0.11, 0.6), 18)
 	root.add_child(pill)
 	pill.anchor_left = 0.5
 	pill.anchor_right = 0.5
-	pill.offset_top = 16.0
+	pill.offset_top = 14.0
 	pill.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	wave_label = _label(pill, 17, TEXT)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 0)
+	pill.add_child(pv)
+	stage_label = _label(pv, 12, GOLD)
+	stage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wave_label = _label(pv, 17, TEXT)
 	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# mini-boss health, under the pill
+	boss_box = VBoxContainer.new()
+	root.add_child(boss_box)
+	boss_box.anchor_left = 0.5
+	boss_box.anchor_right = 0.5
+	boss_box.offset_top = 82.0
+	boss_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	boss_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_name = _label(boss_box, 15, Color(1.0, 0.78, 0.72))
+	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var bstack := Control.new()
+	bstack.custom_minimum_size = Vector2(460, 16)
+	bstack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_box.add_child(bstack)
+	boss_ghost = _bar(Color(1, 0.92, 0.85, 0.85), Color(0, 0, 0, 0.6))
+	boss_bar = _bar(Color(0.86, 0.2, 0.32), Color(0, 0, 0, 0))
+	for b in [boss_ghost, boss_bar]:
+		b.custom_minimum_size = Vector2(460, 16)
+		bstack.add_child(b)
+	boss_box.visible = false
 	# banner, upper middle
 	banner = _label(root, 34, TEXT)
 	banner.anchor_right = 1.0
@@ -66,25 +101,50 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	banner.anchor_bottom = 0.3
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.add_theme_constant_override("outline_size", 10)
-	# weapon and potion slots, bottom centre
-	var bottom := VBoxContainer.new()
-	root.add_child(bottom)
-	bottom.anchor_left = 0.5
-	bottom.anchor_right = 0.5
-	bottom.anchor_top = 1.0
-	bottom.anchor_bottom = 1.0
-	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bottom.offset_bottom = -14.0
-	bottom.alignment = BoxContainer.ALIGNMENT_END
-	bottom.add_theme_constant_override("separation", 6)
+	# weapon, ability and potion slots, bottom centre
 	slots_box = HBoxContainer.new()
+	root.add_child(slots_box)
+	slots_box.anchor_left = 0.5
+	slots_box.anchor_right = 0.5
+	slots_box.anchor_top = 1.0
+	slots_box.anchor_bottom = 1.0
+	slots_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	slots_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	slots_box.offset_bottom = -14.0
 	slots_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	slots_box.add_theme_constant_override("separation", 10)
-	bottom.add_child(slots_box)
-	hint = _label(bottom, 14, DIM)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_constant_override("outline_size", 4)
+	slots_box.add_theme_constant_override("separation", 14)
+	slots_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# tips: a small "H Tips" chip, bottom right; the panel opens above it
+	var chip := _panel(PANEL, 10)
+	root.add_child(chip)
+	chip.anchor_left = 1.0
+	chip.anchor_right = 1.0
+	chip.anchor_top = 1.0
+	chip.anchor_bottom = 1.0
+	chip.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	chip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	chip.offset_right = -14.0
+	chip.offset_bottom = -34.0
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 8)
+	chip.add_child(crow)
+	crow.add_child(_key("H"))
+	tips_word = _label(crow, 14, TEXT)
+	tips_word.text = "Tips"
+	tips = _panel(Color(0.06, 0.07, 0.1, 0.88), 14)
+	root.add_child(tips)
+	tips.anchor_left = 1.0
+	tips.anchor_right = 1.0
+	tips.anchor_top = 1.0
+	tips.anchor_bottom = 1.0
+	tips.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	tips.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tips.offset_right = -14.0
+	tips.offset_bottom = -78.0
+	tips_box = VBoxContainer.new()
+	tips_box.add_theme_constant_override("separation", 5)
+	tips.add_child(tips_box)
+	tips.visible = false
 	# lobby, bottom left
 	lobby = _panel(PANEL, 12)
 	root.add_child(lobby)
@@ -284,45 +344,161 @@ func _freeze(vp: SubViewport) -> void:
 func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> void:
 	for c in slots_box.get_children():
 		c.queue_free()
-	slot_panels.clear()
 	for j in weapons.size():
-		var on := j == active
-		var p := _slot(ICONS[weapons[j]], "%d  %s" % [j + 1, labels[weapons[j]]], on, colors[hero])
-		slots_box.add_child(p)
-		slot_panels.append(p)
-	potion_word = "Q  Healing potion" if hero == 1 else "Healing potion (Ana drinks)"
-	potion_panel = _slot(ICONS.potion, potion_word, false, GOLD)
-	slots_box.add_child(potion_panel)
-	potion_count = potion_panel.get_child(0).get_child(1)
-	potion_count.add_theme_color_override("font_color", GOLD)
-	hint.text = "Enemies with a floating bottle always drop a healing potion. Either of you can pick it up."
-	if hero == 1:
-		hint.text += "\nQ: drink one, +40 health for you AND Ash.  Right click (hold) near Ash: heal.  Ash down: hold E beside him."
-	else:
-		hint.text += "\nOnly Ana drinks them (heals you both).  Stick hits inside the cone; stones land on the circle."
+		var s := _slot(ICONS[weapons[j]], str(j + 1), labels[weapons[j]], j == active, colors[hero])
+		slots_box.add_child(s.root)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.16)
+	line.custom_minimum_size = Vector2(2, 52)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slots_box.add_child(line)
+	var ab: Array = ABILITY[hero]
+	ability = _slot(ICONS[ab[0]], "RMB", ab[1] + " (hold)", false, ab[2])
+	ability_held = false
+	slots_box.add_child(ability.root)
+	potion = _slot(ICONS.potion, "Q" if hero == 1 else "", "Potion" if hero == 1 else "Potions (Ana)", false, GOLD)
+	slots_box.add_child(potion.root)
+	_tips(hero)
 
 
-func _slot(icon: String, text: String, on: bool, accent: Color) -> PanelContainer:
-	var p := PanelContainer.new()
-	var bg := _box(Color(0.07, 0.08, 0.11, 0.82 if on else 0.6), 12, accent if on else Color(1, 1, 1, 0.12))
-	p.add_theme_stylebox_override("panel", bg)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+## A slot: a rounded tile with the icon, its key on a keycap in the corner, and a small name below.
+func _slot(icon: String, key: String, title: String, on: bool, accent: Color) -> Dictionary:
 	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	p.add_child(v)
-	var holder := CenterContainer.new()
-	v.add_child(holder)
+	v.add_theme_constant_override("separation", 4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel", _slot_box(on, accent))
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(frame)
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(54, 54)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(holder)
 	var img := TextureRect.new()
 	img.texture = load(icon)
-	img.custom_minimum_size = Vector2(52, 52)
+	img.set_anchors_preset(Control.PRESET_FULL_RECT)
 	img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	img.modulate = Color(1, 1, 1, 1.0 if on else 0.75)
+	img.modulate = Color(1, 1, 1, 1.0 if on else 0.7)
+	img.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(img)
-	var l := _label(v, 13, TEXT if on else DIM)
-	l.text = text
+	if key != "":
+		var k := _key(key)
+		holder.add_child(k)
+		k.position = Vector2(-14, -16)
+	var count := _label(holder, 15, GOLD)
+	count.anchor_left = 1.0
+	count.anchor_right = 1.0
+	count.anchor_top = 1.0
+	count.anchor_bottom = 1.0
+	count.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	count.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	count.offset_right = 6.0
+	count.offset_bottom = 6.0
+	var l := _label(v, 12, TEXT if on else DIM)
+	l.text = title
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return {"root": v, "frame": frame, "img": img, "count": count, "label": l, "accent": accent}
+
+
+func _slot_box(on: bool, accent: Color) -> StyleBoxFlat:
+	var b := _box(Color(0.07, 0.08, 0.11, 0.86 if on else 0.6), 14, accent if on else Color(1, 1, 1, 0.12))
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		b.set_content_margin(side, 5)
+	if on:
+		b.shadow_color = Color(accent, 0.35)
+		b.shadow_size = 8
+	return b
+
+
+## A key drawn as a little light keycap.
+func _key(text: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	var b := _box(Color(0.93, 0.93, 0.9, 0.96), 5)
+	b.content_margin_left = 6
+	b.content_margin_right = 6
+	b.content_margin_top = 0
+	b.content_margin_bottom = 1
+	b.border_color = Color(0.5, 0.5, 0.56)
+	b.border_width_bottom = 3
+	p.add_theme_stylebox_override("panel", b)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.1, 0.1, 0.13))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(l)
 	return p
+
+
+## The tips panel (H): every control and rule for this hero, as keycaps and short lines.
+func _tips(hero: int) -> void:
+	for c in tips_box.get_children():
+		c.queue_free()
+	var title := _label(tips_box, 16, GOLD)
+	title.text = "Playing as %s" % names[hero]
+	var rows := [[["W", "A", "S", "D"], "Move"], [["Mouse"], "Aim"], [["LMB"], "Attack with the chosen weapon"]]
+	if hero == 0:
+		rows += [[["1", "2", "Wheel"], "Switch weapon (stick: cone in front, stones: the circle)"],
+			[["RMB"], "Hold to guard: 30% damage, pulls enemies off Ana"],
+			[[], "Only Ana drinks potions; they heal you both"]]
+	else:
+		rows += [[["RMB"], "Hold near Ash to heal him (green circle)"],
+			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
+			[["E"], "Hold beside Ash to revive him when he is down"]]
+	rows += [[[], "Left and right click don't work together"],
+		[[], "Bottle over an enemy: it drops a potion for either of you"],
+		[[], "Red marks on the ground: an attack is coming. Step out!"],
+		[[], "If Ana falls, the stage restarts"],
+		[["F1"], "Quality"], [["Esc"], "Quit"]]
+	for r in rows:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tips_box.add_child(row)
+		var keys := HBoxContainer.new()
+		keys.custom_minimum_size = Vector2(112, 0)
+		keys.add_theme_constant_override("separation", 4)
+		keys.alignment = BoxContainer.ALIGNMENT_END
+		keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(keys)
+		for k in r[0]:
+			keys.add_child(_key(k))
+		if r[0].is_empty():
+			var dot := _label(keys, 14, GOLD)
+			dot.text = "•"
+		var l := _label(row, 13, TEXT if not r[0].is_empty() else DIM)
+		l.text = r[1]
+
+
+func toggle_tips() -> void:
+	tips.visible = not tips.visible
+	tips_word.text = "Hide tips" if tips.visible else "Tips"
+
+
+## Light up the right-click slot while it is held.
+func set_ability(on: bool) -> void:
+	if ability.is_empty() or on == ability_held:
+		return
+	ability_held = on
+	ability.frame.add_theme_stylebox_override("panel", _slot_box(on, ability.accent))
+	ability.img.modulate.a = 1.0 if on else 0.7
+
+
+## The mini-boss bar: frac < 0 hides it.
+func set_boss(frac: float, delta: float) -> void:
+	boss_box.visible = frac >= 0.0
+	if frac < 0.0:
+		boss_ghost_v = 1.0
+		return
+	boss_bar.value = frac
+	boss_ghost_v = move_toward(boss_ghost_v, frac, delta * 0.25) if boss_ghost_v > frac else frac
+	boss_ghost.value = boss_ghost_v
+	boss_name.text = "THE GARDENER BRUTE" + ("   ENRAGED" if frac < 0.4 else "")
 
 
 func say(text: String, t: float) -> void:
@@ -334,7 +510,7 @@ func hurt() -> void:
 	hurt_t = 0.45
 
 
-func update(snap: Array, me: int, max_hp: Array, waves: int, delta: float, quality: String) -> void:
+func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) -> void:
 	banner_t -= delta
 	banner.visible = banner_t > 0.0
 	hurt_t = maxf(0.0, hurt_t - delta)
@@ -360,9 +536,14 @@ func update(snap: Array, me: int, max_hp: Array, waves: int, delta: float, quali
 		c.hp.text = "DOWN" if down else "%d / %d" % [ceili(hp), max_hp[i]]
 		c.name.text = names[i] + ("  (you)" if i == me else "")
 		c.mat.set_shader_parameter("grey", 1.0 if down else 0.0)
-	wave_label.text = "WAVE %d / %d     %d defeated" % [mini(int(snap[1]) + 1, waves), waves, int(snap[10])]
-	if potion_count:
-		potion_count.text = "%s  x%d" % [potion_word, int(snap[2])]
+	var st: int = int(snap[13]) if snap.size() > 14 else 0
+	var waves: int = int(snap[14]) if snap.size() > 14 else 1
+	stage_label.text = "STAGE %d / %d  ·  %s" % [st + 1, Combat.STAGES.size(), String(Combat.STAGES[st].name).to_upper()]
+	wave_label.text = "Wave %d / %d  ·  %d defeated" % [clampi(int(snap[1]) + 1, 1, waves), waves, int(snap[10])]
+	if not potion.is_empty():
+		var n := int(snap[2])
+		potion.count.text = "x%d" % n
+		potion.img.modulate.a = 1.0 if n > 0 else 0.35
 
 
 func over_lobby(pos: Vector2) -> bool:

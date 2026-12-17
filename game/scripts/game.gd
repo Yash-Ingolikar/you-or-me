@@ -3,17 +3,29 @@ extends Node3D
 ## The host's game runs the fight rules (Combat) and sends what happens; the partner's game draws it.
 ## Each player moves their own hero on their own PC and sends its position (host = Ash, partner = Ana).
 ## Keys: WASD move, mouse aim, left click attack, 1/2 or wheel weapons, Q potion,
-## Ana: hold right click to heal Ash, hold E beside him to revive. F1 quality, F2 look, Esc quit.
+## Right click (hold): Ash guards, Ana heals Ash. Ana: hold E beside Ash to revive. H tips, F1 quality, Esc quit.
 ## Build 5: aim guides on the ground, enemy wind-ups you can dodge, hit flashes and numbers, new HUD.
+## Build 7: the whole Cubbon Park level: 3 stages, stray dog packs, the gardener brute mini-boss.
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
-const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb"]
-const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle"], ["Sprint", "Punch_Jab", "Hit_Chest", "Idle"]]
+const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
+	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf"]
+## per kind, clips for the anim codes: run, attack wind-up, hit, idle, charge (brute)
+const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],
+	["Sprint", "Punch_Jab", "Hit_Chest", "Idle", "Sprint"],
+	["Run", "Attack", "HitReact_Left", "Idle", "Run"],
+	["Walk", "Idle_Attack", "HitReact", "Idle", "Run"]]
+const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death"]
+## per kind: model scale, tint, health bar height (before scale), how many to keep ready
+const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
+	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1]]
+const LOOPED := ["Run", "Walk", "Idle"]  # the zombie kit clips come in without looping
 const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
 const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
 const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot"}
 const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Shoot": 1.6, "Hit_Chest": 1.6,
-	"Zombie_Scratch": 1.2, "Punch_Jab": 1.0, "Interact": 1.0}
+	"Zombie_Scratch": 1.2, "Punch_Jab": 1.0, "Interact": 1.0, "Attack": 2.2, "Idle_Attack": 1.25, "HitReact": 1.4,
+	"HitReact_Left": 1.4, "Death": 0.8}
 const HERO_SPEED := 4.5
 const LEASH := 15.0
 const SIM_DT := 1.0 / 30.0
@@ -34,7 +46,7 @@ var combat := Combat.new()
 var sim_acc := 0.0
 var snap: Array = []          # latest stage snapshot (from our own Combat, or from the host)
 var enemy_views := {}         # id -> {node, ap, kind, pos, rot, anim}
-var pools := [[], []]
+var pools := [[], [], [], []]
 var dying: Array = []
 var shot_views := {}          # id -> {node, dir, left, speed}
 var pickup_views := {}
@@ -42,6 +54,9 @@ var meshes := {}
 var weapon_i := 0
 var cool := 0.0
 var heal_on := false
+var guard_on := false
+var advancing := false
+var force_guard := false      # test hook for stills       # between stages: keep the heroes where they are
 var revive_on := false
 var curse := -1.0
 var quality := "low"
@@ -74,8 +89,8 @@ func _ready() -> void:
 	_spawn_heroes()
 	_make_meshes()
 	_build_aim()  # before the enemy pool: each enemy carries a wind-up marker
-	for k in 2:
-		for i in 12:
+	for k in ENEMY_PATHS.size():
+		for i in ENEMY_LOOK[k][3]:
 			_pool_add(k)
 	combat.setup(markers.gates, spawns, markers.colliders, markers.play, 7)
 	hud = Hud.new()
@@ -100,9 +115,14 @@ func _ready() -> void:
 			auto_quit = float(arg.trim_prefix("--quit-after="))
 		elif arg == "--autoplay":
 			autoplay = true
+		elif arg.begins_with("--stage="):  # test hook: start at stage N (1-3)
+			combat.stage = clampi(int(arg.trim_prefix("--stage=")) - 1, 0, Combat.STAGES.size() - 1)
+			combat.start_stage(true)
+		elif arg.begins_with("--speed="):  # test hook: run the game faster
+			Engine.time_scale = float(arg.trim_prefix("--speed="))
 		elif arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
-	_say("Stage 1: survive the waves", 3.0)
+	_say("Stage 1: %s" % Combat.STAGES[0].name, 3.0)
 
 
 # ---------------------------------------------------------------- who is who
@@ -158,6 +178,8 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 	match kind:
 		"heal_on": combat.set_heal(i, true)
 		"heal_off": combat.set_heal(i, false)
+		"guard_on": combat.set_guard(i, true)
+		"guard_off": combat.set_guard(i, false)
 		"revive_on": combat.set_revive(i, true)
 		"revive_off": combat.set_revive(i, false)
 		"drink": combat.drink(i)
@@ -203,7 +225,8 @@ func _process(delta: float) -> void:
 	_draw_aim()
 	_send_state(delta)
 	_camera(delta)
-	hud.update(snap, me(), Combat.HERO_HP, Combat.WAVES.size(), delta, quality)
+	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
+	hud.set_ability(heal_on or guard_on)
 	if snap.size() > 7 and _down(Combat.ASH) and float(snap[7]) > 0.0:
 		hud.say("Reviving Ash... %d%%" % int(float(snap[7]) * 100.0), 0.2)
 	if auto_quit > 0.0:
@@ -229,6 +252,7 @@ func _local_hero(delta: float) -> void:
 	var aim := Vector2.ZERO
 	var fire := false
 	var want_heal := false
+	var want_guard := false
 	var want_revive := false
 	if autoplay or not get_window().has_focus():  # a window you are not in plays itself (handy for one-PC tests)
 		var ai := _ai(i)
@@ -236,6 +260,7 @@ func _local_hero(delta: float) -> void:
 		aim = ai.aim
 		fire = ai.fire
 		want_heal = ai.heal
+		want_guard = ai.guard
 		want_revive = ai.revive
 		if ai.drink:
 			_send_act("drink")
@@ -245,8 +270,11 @@ func _local_hero(delta: float) -> void:
 		if Input.is_key_pressed(KEY_A): dir.x -= 1
 		if Input.is_key_pressed(KEY_D): dir.x += 1
 		aim = _mouse_ground() - _flat(h.position)
-		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui()
-		want_heal = i == Combat.ANA and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		# left click attacks, right click (hold) is the hero's ability; never both at once
+		var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _over_ui()
+		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not rmb and not _over_ui()
+		want_heal = i == Combat.ANA and rmb
+		want_guard = i == Combat.ASH and rmb
 		want_revive = i == Combat.ANA and Input.is_key_pressed(KEY_E)
 	if _down(i) or (snap.size() and snap[0] != "fight"):
 		dir = Vector3.ZERO
@@ -254,13 +282,21 @@ func _local_hero(delta: float) -> void:
 	if want_heal != heal_on:
 		heal_on = want_heal
 		_send_act("heal_on" if heal_on else "heal_off")
+	want_guard = want_guard or force_guard
+	if _down(i):
+		want_guard = false
+	if want_guard != guard_on:
+		guard_on = want_guard
+		_send_act("guard_on" if guard_on else "guard_off")
 	if want_revive != revive_on:
 		revive_on = want_revive
 		_send_act("revive_on" if revive_on else "revive_off")
 	aim_vec = aim
 	var attacking: bool = anims[i].busy(WEAPON_CLIPS.values())
-	var speed := HERO_SPEED * (0.55 if heal_on else 1.0) * (0.7 if attacking else 1.0)
+	var speed := HERO_SPEED * (0.55 if heal_on or guard_on else 1.0) * (0.7 if attacking else 1.0)
 	var weapon: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
+	if guard_on or heal_on:
+		fire = false
 	if fire and cool <= 0.0 and aim.length() > 0.1:
 		cool = Combat.WEAPONS[weapon].cool
 		face_t[i] = 0.45
@@ -268,9 +304,11 @@ func _local_hero(delta: float) -> void:
 		_send_act(weapon, aim)
 	elif heal_on:
 		anims[i].act("Spell_Simple_Shoot", false)
+	elif guard_on:
+		anims[i].act("Pistol_Aim_Neutral", false)
 	elif revive_on and _down(Combat.ASH):
 		anims[i].act("Interact", false)
-	if fire or heal_on:
+	if fire or heal_on or guard_on:
 		face_t[i] = maxf(face_t[i], 0.15)
 	_move_hero(i, dir, aim, speed, delta, true)
 
@@ -318,6 +356,7 @@ func _partner_hero(delta: float) -> void:
 	# solo: the computer plays the other hero
 	var ai := _ai(i)
 	combat.set_heal(i, ai.heal)
+	combat.set_guard(i, ai.guard)
 	combat.set_revive(i, ai.revive)
 	if ai.drink:
 		combat.drink(i)
@@ -349,7 +388,7 @@ func _ai(i: int) -> Dictionary:
 			best = d
 			target = v.pos
 	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
-		"heal": false, "revive": false, "drink": false}
+		"heal": false, "guard": false, "revive": false, "drink": false}
 	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 2.3 else 1):
 		weapon_i = 0 if best < 2.3 else 1
 		_update_slots()
@@ -370,6 +409,9 @@ func _ai(i: int) -> Dictionary:
 	elif best < 12.0 and best > 1.6:
 		goal = target
 		keep = 1.5
+	if i == Combat.ASH and snap.size() > 3 and float(snap[3]) < 55.0 and best < 3.0:
+		out.guard = true  # hurt and crowded: brace and let Ana heal
+		out.fire = false
 	if me_p.distance_to(goal) > keep:
 		var d2 := (goal - me_p).normalized()
 		out.move = Vector3(d2.x, 0, d2.y)
@@ -391,6 +433,7 @@ func _draw_stage(delta: float) -> void:
 	if snap.size() < 10:
 		return
 	var seen := {}
+	var boss_frac := -1.0
 	var es: PackedFloat32Array = snap[8]
 	for j in range(0, es.size(), Combat.SNAP_STRIDE):
 		var id := int(es[j])
@@ -407,6 +450,10 @@ func _draw_stage(delta: float) -> void:
 		v.bar.set_instance_shader_parameter("value", es[j + 5])
 		v.bar.visible = es[j + 5] < 0.999 or es[j + 7] > 0.5
 		v.potion.visible = es[j + 7] > 0.5
+		if v.kind == Combat.BRUTE:
+			boss_frac = es[j + 5]
+			v.bar.visible = false  # the brute's health is the big bar at the top
+	hud.set_boss(boss_frac, delta)
 	for id in enemy_views.keys():
 		if not seen.has(id):
 			var v: Dictionary = enemy_views[id]
@@ -415,7 +462,7 @@ func _draw_stage(delta: float) -> void:
 			v.bar.visible = false
 			v.potion.visible = false
 			v.wind_t = 0.0
-			v.ap.play("Death01", 0.1)
+			v.ap.play(ENEMY_DEATH[v.kind], 0.1, CLIP_SPEED.get(ENEMY_DEATH[v.kind], 1.0))
 			v.t = 1.4
 			dying.append(v)
 	var k := minf(1.0, (12.0 if is_client() else 30.0) * delta)
@@ -443,7 +490,7 @@ func _draw_stage(delta: float) -> void:
 			m.mesh = meshes.potion
 			add_child(m)
 			m.position = Vector3(ps[j + 1], 0.35, ps[j + 2])
-			var tag := _text3d("Healing potion +40", 44, Color(1, 0.78, 0.88))
+			var tag := _text3d("Healing potion +%d" % int(Combat.POTION_HEAL), 44, Color(1, 0.78, 0.88))
 			m.add_child(tag)
 			tag.position = Vector3(0, 0.45, 0)
 			pickup_views[id] = m
@@ -456,7 +503,7 @@ func _draw_stage(delta: float) -> void:
 		m.position.y = 0.4 + bob
 	for v in enemy_views.values():
 		if v.potion.visible:
-			v.potion.position.y = 2.55 + bob
+			v.potion.position.y = float(ENEMY_LOOK[v.kind][2]) + 0.45 + bob
 			v.potion.rotation.y += delta * 2.5
 	# thrown stones and cards (drawn on both screens; the host decides what they hit)
 	for id in shot_views.keys():
@@ -484,8 +531,10 @@ func _draw_stage(delta: float) -> void:
 			v.marker.set_instance_shader_parameter("fill", clampf(1.0 - v.wind_t / v.wind_dur, 0.05, 1.0))
 			if v.wind_t <= 0.0:
 				v.marker.visible = false
-	# the curse creeps in as the waves go on
-	var target_curse := clampf(float(snap[1]) / 3.0, 0.0, 1.0) * 0.45 if snap[0] != "clear" else 0.5
+	# the curse creeps in through the level: a sunny morning in stage 1, dark by the brute
+	var waves := maxf(1.0, float(snap[14])) if snap.size() > 14 else 3.0
+	var done := float(snap[13] if snap.size() > 14 else 0) + clampf(float(snap[1]) / waves, 0.0, 1.0)
+	var target_curse := clampf(done / Combat.STAGES.size(), 0.0, 1.0) * 0.6 if snap[0] != "clear" else 0.65
 	if absf(target_curse - curse) > 0.002:
 		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
 		Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
@@ -494,7 +543,7 @@ func _draw_stage(delta: float) -> void:
 
 
 func _fx(ev: Array) -> void:
-	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived"]:
+	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived", "stage_clear", "boss"]:
 		print("event %s: %s" % [NAMES[me()], ev])
 	match ev[0]:
 		"shot":
@@ -536,18 +585,35 @@ func _fx(ev: Array) -> void:
 				v.marker.global_position = v.node.global_position + Vector3(0, 0.06, 0)
 				v.marker.global_rotation = Vector3(0, atan2(ev[4], ev[5]), 0)
 				v.marker.set_instance_shader_parameter("fill", 0.05)
+				var cone: float = float(ev[6]) if ev.size() > 6 else Combat.STRIKE_COS
+				v.marker.set_instance_shader_parameter("cone_cos", cone)
 				v.marker.visible = true
-				var clip: String = ENEMY_CLIPS[v.kind][1]
-				v.ap.play(clip, 0.1, CLIP_SPEED.get(clip, 1.0))
-				v.ap.seek(0.0, true)
+				if cone < 0.9:  # a hit or a slam (a charge just stands and stares down its lane)
+					var clip: String = ENEMY_CLIPS[v.kind][1]
+					v.ap.play(clip, 0.1, CLIP_SPEED.get(clip, 1.0))
+					v.ap.seek(0.0, true)
+		"slam":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty():
+				v.wind_t = 0.0
+				v.marker.visible = false
+			for k in 10:  # a ring of dust where the ground was hit
+				var a := TAU * k / 10.0
+				_puff(Vector3(ev[2] + cos(a) * ev[4] * 0.8, 0.15, ev[3] + sin(a) * ev[4] * 0.8), Color(0.55, 0.47, 0.36), 8, 0.6)
+			shake = maxf(shake, 0.3)
+		"boss":
+			_say("The gardener brute! Watch for his slam and his charge", 3.5)
 		"strike", "cancel":
 			var v: Dictionary = enemy_views.get(ev[1], {})
 			if not v.is_empty():
 				v.wind_t = 0.0
 				v.marker.visible = false
 		"die":
-			var c := Color(0.45, 0.05, 0.05) if ev[2] == 0 else Color(0.55, 0.3, 0.85)
-			_puff(Vector3(ev[3], 0.9, ev[4]), c, 28, 0.7)
+			# turned humans bleed; the thieves and the dogs go up in curse dust
+			var c := Color(0.45, 0.05, 0.05) if ev[2] in [Combat.JOGGER, Combat.BRUTE] else Color(0.55, 0.3, 0.85)
+			_puff(Vector3(ev[3], 0.9, ev[4]), c, 60 if ev[2] == Combat.BRUTE else 28, 0.9 if ev[2] == Combat.BRUTE else 0.7)
+			if ev[2] == Combat.BRUTE:
+				shake = maxf(shake, 0.35)
 		"hurt":
 			var hi: int = ev[1]
 			_flash(flash_mats[hi], Color(1, 0.1, 0.1, 0.6))
@@ -569,16 +635,22 @@ func _fx(ev: Array) -> void:
 				_number(h.position + Vector3(0, 2.1, 0), int(Combat.POTION_HEAL), Color(0.45, 1.0, 0.55))
 		"wave":
 			_say("Wave %d of %d" % [ev[1], ev[2]], 2.0)
+		"stage_clear":
+			advancing = true
+			_say("Stage clear!  Next: %s" % ev[2], 4.5)
 		"clear":
-			_say("Stage 1 clear! Press Enter to play again", 999.0)
+			_say("Cubbon Park is safe... for now.  Enter: play the level again", 999.0)
 		"failed":
 			_say("Ana fell. Restarting the stage...", 3.5)
 		"reset":
-			var i := me()
-			heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
-			if not net.online and not is_client():
-				heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
-			anims[i].set_base("Idle")
+			if not advancing:  # a new level or a failed stage starts at the gate; the next stage goes on from here
+				var i := me()
+				heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
+				if not net.online and not is_client():
+					heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
+				anims[i].set_base("Idle")
+			advancing = false
+			_say("Stage %d of %d: %s" % [int(ev[1]) + 1, Combat.STAGES.size(), ev[2]], 3.0)
 
 
 ## Where a lobbed stone is at time t (0..1) of its flight: out of the hand, up, and down on the target.
@@ -677,13 +749,17 @@ func _build_aim() -> void:
 	aim.ring.scale = Vector3(splash, 1, splash)
 	aim.heal = _marker(Color(0.35, 1.0, 0.55, 0.7), -1.0, 0.03)
 	aim.heal.scale = Vector3(Combat.HEAL_RANGE, 1, Combat.HEAL_RANGE)
+	aim.guard = _marker(Color(0.45, 0.72, 1.0, 0.55), -1.0, 0.22)  # Ash braced
+	aim.guard.scale = Vector3(1.1, 1, 1.1)
+	aim.pull = _marker(Color(0.45, 0.72, 1.0, 0.35), -1.0, 0.012)  # how far his guard pulls enemies
+	aim.pull.scale = Vector3(Combat.GUARD_PULL, 1, Combat.GUARD_PULL)
 	aim.revive = _marker(Color(1.0, 0.82, 0.4, 0.8), -1.0, 0.0)
 	aim.revive.scale = Vector3(Combat.REVIVE_RANGE, 1, Combat.REVIVE_RANGE)
 	var line := MeshInstance3D.new()
 	line.mesh = ImmediateMesh.new()
 	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	aim.line = line
-	for k in ["cone", "ring", "heal", "revive", "line"]:
+	for k in ["cone", "ring", "heal", "revive", "line", "guard", "pull"]:
 		add_child(aim[k])
 		aim[k].visible = false
 
@@ -727,6 +803,16 @@ func _draw_aim() -> void:
 	aim.heal.visible = i == Combat.ANA and heal_on and alive
 	if aim.heal.visible:
 		aim.heal.position = h.position + Vector3(0, 0.05, 0)
+	var guarding: bool = snap.size() > 15 and bool(snap[15]) and not _down(Combat.ASH) and snap[0] == "fight"
+	aim.guard.visible = guarding
+	aim.pull.visible = guarding
+	if guarding:
+		aim.guard.position = heroes[Combat.ASH].position + Vector3(0, 0.07, 0)
+		aim.pull.position = aim.guard.position
+	if guarding and i == Combat.ASH:  # no attacks while guarding, so no attack guides
+		aim.cone.visible = false
+		aim.ring.visible = false
+		aim.line.visible = false
 	aim.revive.visible = _down(Combat.ASH) and snap.size() > 7 and snap[0] == "fight"
 	if aim.revive.visible:
 		aim.revive.position = heroes[Combat.ASH].position + Vector3(0, 0.05, 0)
@@ -821,6 +907,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if not is_client() and combat.state == "clear":
 				combat.reset()
+		KEY_H: hud.toggle_tips()
 		KEY_F1: set_quality("high" if quality == "low" else "low")
 		KEY_F2:
 			curse = fmod(curse + 0.5, 1.5)
@@ -969,6 +1056,14 @@ func _pool_add(kind: int) -> void:
 	var n: Node3D = load(ENEMY_PATHS[kind]).instantiate()
 	add_child(n)
 	n.visible = false
+	var look: Array = ENEMY_LOOK[kind]
+	n.scale = Vector3.ONE * float(look[0])
+	var ap: AnimationPlayer = n.find_child("AnimationPlayer", true, false)
+	for clip in LOOPED:
+		if ap.has_animation(clip):
+			ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	if look[1] != Color(1, 1, 1):
+		_tint(n, look[1])
 	var marker := _marker(Color(1.0, 0.12, 0.08, 0.75), Combat.STRIKE_COS, 0.0)
 	marker.top_level = true
 	marker.visible = false
@@ -977,20 +1072,37 @@ func _pool_add(kind: int) -> void:
 	bar.mesh = bar_quad
 	bar.material_override = bar_mat
 	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	bar.position = Vector3(0, 2.1, 0)
+	bar.position = Vector3(0, float(look[2]), 0)
 	bar.visible = false
 	n.add_child(bar)
 	var potion := MeshInstance3D.new()
 	potion.mesh = meshes.potion
 	potion.scale = Vector3.ONE * 0.9
-	potion.position = Vector3(0, 2.55, 0)
+	potion.position = Vector3(0, float(look[2]) + 0.45, 0)
 	potion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	potion.visible = false
 	n.add_child(potion)
-	pools[kind].append({"node": n, "ap": n.find_child("AnimationPlayer", true, false), "kind": kind,
+	pools[kind].append({"node": n, "ap": ap, "kind": kind,
 		"pos": Vector2.ZERO, "rot": 0.0, "anim": 0, "t": 0.0, "marker": marker, "wind_t": 0.0, "wind_dur": 1.0,
 		"flash": flash, "bar": bar, "potion": potion})
 	n.add_child(marker)
+
+
+## Recolour a zombie-kit model (one tinted copy of each material, shared by the whole pool).
+var tints := {}
+func _tint(n: Node3D, c: Color) -> void:
+	for m in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		for k in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(k)
+			if not (src is BaseMaterial3D):
+				continue
+			var key := "%s/%s" % [src.get_instance_id(), c]
+			if not tints.has(key):
+				var t: BaseMaterial3D = src.duplicate()
+				t.albedo_color = t.albedo_color * c
+				tints[key] = t
+			mi.set_surface_override_material(k, tints[key])
 
 
 func _pool_take(kind: int) -> Dictionary:
@@ -1056,7 +1168,16 @@ func _shoot(path: String) -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot-after="):
 			wait = float(arg.trim_prefix("--shot-after="))
+	var args := OS.get_cmdline_user_args()
+	if "--shot-boss" in args:  # wait for the brute first, then the usual wait
+		while not enemy_views.values().any(func(v): return v.kind == Combat.BRUTE):
+			await get_tree().process_frame
 	await get_tree().create_timer(wait).timeout
+	if "--shot-tips" in args:
+		hud.toggle_tips()
+	if "--shot-guard" in args:
+		force_guard = true
+		await get_tree().create_timer(0.6).timeout
 	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
 		for id in enemy_views:
 			var v: Dictionary = enemy_views[id]

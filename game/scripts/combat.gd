@@ -1,17 +1,26 @@
 class_name Combat
 extends RefCounted
-## The fight rules for one stage: waves of enemies, chasing and hitting, hero health, potions,
-## revive, and stage clear / fail. Only the host runs this; the partner's game draws the host's
+## The fight rules for one level (Cubbon Park, 3 stages): waves of enemies, chasing and hitting,
+## hero health, potions, revive, Ash's guard, the gardener brute mini-boss, and stage clear / fail. Only the host runs this; the partner's game draws the host's
 ## snapshots. Pure logic on the ground plane (Vector2 = x, z), no nodes, so it can be unit-tested.
 
 const ASH := 0
 const ANA := 1
-const KIND_NAMES := ["jogger", "thief"]
+const JOGGER := 0
+const THIEF := 1
+const DOG := 2
+const BRUTE := 3
+const KIND_NAMES := ["jogger", "thief", "dog", "brute"]
 ## windup: seconds an enemy telegraphs before its hit lands; step out of the red marker to dodge.
 const KINDS := [
 	{"hp": 60.0, "speed": 3.0, "dmg": 12.0, "reach": 1.4, "cool": 1.2, "radius": 0.4, "windup": 0.7},   # zombie jogger
 	{"hp": 35.0, "speed": 4.8, "dmg": 7.0, "reach": 1.2, "cool": 0.8, "radius": 0.35, "windup": 0.45},  # thief (goes for Ana)
+	{"hp": 24.0, "speed": 6.2, "dmg": 5.0, "reach": 1.0, "cool": 0.9, "radius": 0.35, "windup": 0.35},  # zombie stray dog (packs)
+	# the gardener brute: slam = a full circle around him; charge = a long lane towards a hero
+	{"hp": 900.0, "speed": 2.1, "dmg": 25.0, "reach": 2.6, "cool": 1.6, "radius": 0.9, "windup": 1.1, "boss": true,
+		"charge_windup": 0.9, "charge_speed": 13.0, "charge_len": 10.0, "charge_dmg": 20.0, "charge_cool": 6.0},
 ]
+const CHARGE_COS := 0.985    # the charge lane drawn as a thin wedge
 const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
 ## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
 const WEAPONS := {
@@ -22,7 +31,13 @@ const WEAPONS := {
 }
 const HERO_HP := [150.0, 100.0]
 const HERO_RADIUS := 0.45
-const WAVES := [[5, 1], [7, 3], [9, 5], [12, 8]]  # [joggers, thieves] per wave of stage 1
+## Cubbon Park: per stage a list of waves, each [joggers, thieves, dogs, brutes].
+const STAGES := [
+	{"name": "Morning in Cubbon Park", "waves": [[5, 1, 0, 0], [7, 3, 0, 0], [10, 5, 0, 0]]},
+	{"name": "Stray dogs", "waves": [[3, 2, 4, 0], [4, 3, 8, 0], [5, 4, 12, 0]]},
+	{"name": "The glasshouse gardener", "waves": [[5, 3, 4, 0], [3, 0, 4, 1]]},
+]
+const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
 const WAVE_GAP := 4.0
 const SPAWN_GAP := 0.6
 const HEAL_RATE := 14.0      # Ana's heal on Ash, hp per second while held
@@ -30,8 +45,11 @@ const HEAL_RANGE := 5.0
 const REVIVE_TIME := 2.0
 const REVIVE_RANGE := 2.2
 const REVIVE_HP := 0.5
-const CARRIERS_PER_WAVE := 1   # enemies marked with a potion; they always drop one (4 per stage)
-const POTION_HEAL := 40.0      # only Ana drinks; it heals both heroes
+const CARRIERS_PER_WAVE := 1   # enemies marked with a potion; they always drop one (3 per stage)
+const POTION_HEAL := 25.0      # only Ana drinks; it heals both heroes (lower, since Ana can heal)
+const GUARD_TAKEN := 0.3       # Ash guarding (hold right click) takes 30% damage...
+const GUARD_PULL := 7.0        # ...and enemies this close turn on him instead of Ana
+const STAGE_GAP := 5.0
 const PICKUP_RANGE := 1.2
 const END_DELAY := 4.0
 
@@ -40,12 +58,16 @@ var enemies := {}            # id -> {kind, pos, hp, cool, rot, anim, stun, wayp
 var shots: Array = []        # {id, hero, weapon, pos, dir, left}
 var pickups := {}            # id -> Vector2
 var potions := 1
+var stage := 0
+var stage_potions := 1       # the bag as the stage began (a failed stage restarts with it)
 var wave := -1
 var to_spawn: Array = []     # kinds still to come in this wave
 var timer := 2.0
 var wave_live := false
 var carriers_left := 0
-var state := "fight"         # fight | clear | failed
+var pack_gate := Vector2.ZERO
+var pack_left := 4
+var state := "fight"         # fight | stage_clear | clear | failed
 var kills := 0
 var contribution := [0.0, 0.0]
 var events: Array = []       # fx for both screens, drained by the host every tick
@@ -54,6 +76,7 @@ var spawns: Array = []
 var circles: Array = []
 var boxes: Array = []
 var play := 30.0
+var boss_gate := Vector2.ZERO
 var rng := RandomNumberGenerator.new()
 var _next_id := 1
 
@@ -65,26 +88,40 @@ func setup(gate_points: Array, hero_spawns: Array, colliders: Dictionary, play_h
 	boxes = colliders.get("boxes", [])
 	play = play_half
 	rng.seed = seed
+	boss_gate = gates[0]
+	for g in gates:
+		if g.distance_to(GLASSHOUSE) < boss_gate.distance_to(GLASSHOUSE):
+			boss_gate = g
 	reset()
 
 
+## Start the level again from stage 1.
 func reset() -> void:
-	heroes.clear()
-	for i in 2:
-		heroes.append({"pos": spawns[i], "hp": HERO_HP[i], "max": HERO_HP[i], "down": false,
-			"heal": false, "revive_t": 0.0, "cool": 0.0, "reviving": false})
+	stage = 0
+	stage_potions = 1
+	start_stage(true)
+
+
+## Start (or restart) the current stage: full health, the bag as it was when the stage began.
+func start_stage(fresh_heroes: bool) -> void:
+	if fresh_heroes or heroes.is_empty():
+		heroes.clear()
+		for i in 2:
+			heroes.append({"pos": spawns[i], "hp": HERO_HP[i], "max": HERO_HP[i], "down": false,
+				"heal": false, "revive_t": 0.0, "cool": 0.0, "reviving": false, "guard": false})
 	enemies.clear()
 	shots.clear()
 	pickups.clear()
-	potions = 1
+	potions = stage_potions
 	wave = -1
 	to_spawn.clear()
 	timer = 2.0
 	wave_live = false
-	kills = 0
-	contribution = [0.0, 0.0]
+	if stage == 0:
+		kills = 0
+		contribution = [0.0, 0.0]
 	state = "fight"
-	events.append(["reset"])
+	events.append(["reset", stage, STAGES[stage].name])
 
 
 # ---------------------------------------------------------------- inputs from the two players
@@ -97,7 +134,8 @@ func set_hero_pos(i: int, pos: Vector2) -> void:
 func act(i: int, weapon: String, aim: Vector2) -> void:
 	var h: Dictionary = heroes[i]
 	var w: Dictionary = WEAPONS.get(weapon, {})
-	if state != "fight" or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 or aim.length() < 0.01:
+	if state != "fight" or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 or aim.length() < 0.01 \
+			or h.heal or h.guard:
 		return
 	var dir := aim.normalized()
 	h.cool = w.cool
@@ -123,6 +161,11 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 
 func set_heal(i: int, on: bool) -> void:
 	heroes[i].heal = on and i == ANA
+
+
+## Ash's right click: hold to guard (less damage, pulls nearby enemies onto him, can't attack).
+func set_guard(i: int, on: bool) -> void:
+	heroes[i].guard = on and i == ASH
 
 
 func set_revive(i: int, on: bool) -> void:
@@ -151,7 +194,15 @@ func step(dt: float) -> void:
 	if state != "fight":
 		timer -= dt
 		if timer <= 0.0 and state == "failed":
-			reset()
+			start_stage(true)
+		elif timer <= 0.0 and state == "stage_clear":
+			if heroes[ASH].down:  # a downed Ash gets up between stages
+				heroes[ASH].down = false
+				heroes[ASH].hp = heroes[ASH].max * REVIVE_HP
+				events.append(["revived", ASH])
+			stage += 1
+			stage_potions = potions
+			start_stage(false)
 		return
 	for h in heroes:
 		h.cool = maxf(0.0, h.cool - dt)
@@ -160,47 +211,66 @@ func step(dt: float) -> void:
 	_move_shots(dt)
 	_support(dt)
 	_pickups()
-	if heroes[ANA].down:  # Ana down fails the stage (Ash must protect her)
+	if heroes[ANA].down and state == "fight":  # Ana down fails the stage (Ash must protect her)
 		state = "failed"
 		timer = END_DELAY
 		events.append(["failed"])
 
 
 func _waves(dt: float) -> void:
+	var waves: Array = STAGES[stage].waves
 	timer -= dt
 	if to_spawn.is_empty() and enemies.is_empty():
 		if wave_live:
 			wave_live = false
-			if wave + 1 >= WAVES.size():
-				state = "clear"
-				timer = END_DELAY
-				events.append(["clear"])
+			if wave + 1 >= waves.size():
+				var last := stage + 1 >= STAGES.size()
+				state = "clear" if last else "stage_clear"
+				timer = END_DELAY if last else STAGE_GAP
+				events.append(["clear"] if last else ["stage_clear", stage + 1, STAGES[stage + 1].name])
 				return
 			timer = WAVE_GAP
 		elif timer <= 0.0:
 			wave += 1
 			wave_live = true
-			for k in WAVES[wave][0]:
-				to_spawn.append(0)
-			for k in WAVES[wave][1]:
-				to_spawn.append(1)
+			for kind in 4:
+				for n in waves[wave][kind]:
+					to_spawn.append(kind)
 			for n in range(to_spawn.size() - 1, 0, -1):  # shuffle with our own seed
 				var j := rng.randi_range(0, n)
 				var tmp: int = to_spawn[n]
 				to_spawn[n] = to_spawn[j]
 				to_spawn[j] = tmp
 			carriers_left = CARRIERS_PER_WAVE
-			events.append(["wave", wave + 1, WAVES.size()])
+			events.append(["wave", wave + 1, waves.size()])
 	elif not to_spawn.is_empty() and timer <= 0.0:
 		var kind: int = to_spawn.pop_back()
-		var g: Vector2 = gates[rng.randi() % gates.size()]
+		var g: Vector2 = boss_gate if kind == BRUTE else gates[rng.randi() % gates.size()]
+		if kind == DOG and pack_gate != Vector2.ZERO:
+			g = pack_gate  # dogs arrive in packs through one gate
 		# spread the potion carriers through the wave: each new enemy carries with chance left / (still to come)
-		var carrier := carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
+		var carrier := kind != BRUTE and carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
 		if carrier:
 			carriers_left -= 1
-		enemies[_id()] = {"kind": kind, "pos": g, "hp": KINDS[kind].hp, "cool": 1.0, "rot": 0.0,
-			"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": carrier, "side": 0.0, "side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0)}
+		var id := _id()
+		enemies[id] = {"kind": kind, "pos": g, "hp": KINDS[kind].hp, "cool": 1.0, "rot": 0.0,
+			"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": carrier, "side": 0.0,
+			"side_dir": Vector2.ZERO, "wp": g.length() > play - 2.0, "waypoint": g.normalized() * (play - 2.0),
+			"move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 3.0}
+		if kind == BRUTE:
+			events.append(["boss", id, "Gardener brute"])
 		timer = SPAWN_GAP
+		if kind == DOG:
+			pack_left -= 1
+			if pack_left <= 0:
+				pack_left = 4
+				pack_gate = Vector2.ZERO
+			else:
+				if pack_gate == Vector2.ZERO:
+					pack_gate = g
+				timer = 0.15
+		if not to_spawn.is_empty() and to_spawn.back() == DOG and pack_gate == Vector2.ZERO:
+			pack_gate = gates[rng.randi() % gates.size()]
 
 
 func _target(e: Dictionary) -> int:
@@ -210,8 +280,10 @@ func _target(e: Dictionary) -> int:
 		if heroes[i].down:
 			continue
 		var d: float = e.pos.distance_to(heroes[i].pos)
-		if e.kind == 1 and i == ANA:
+		if e.kind == THIEF and i == ANA:
 			d *= 0.5  # thieves go for Ana's bag
+		if i == ASH and heroes[ASH].guard and d < GUARD_PULL:
+			d *= 0.1  # Ash guarding draws everyone near onto him
 		if d < best_d:
 			best_d = d
 			best = i
@@ -224,17 +296,29 @@ func _move_enemies(dt: float) -> void:
 		var e: Dictionary = enemies[id]
 		var k: Dictionary = KINDS[e.kind]
 		e.cool = maxf(0.0, e.cool - dt)
+		var boss: bool = k.get("boss", false)
+		var rage := 0.75 if boss and e.hp < k.hp * 0.4 else 1.0  # the brute speeds up when hurt
+		e.charge_cool = maxf(0.0, e.charge_cool - dt)
 		if e.stun > 0.0:
 			e.stun -= dt
 			e.anim = 2
 			continue
+		if e.dash > 0.0:  # the brute's charge: runs down the lane, hitting each hero once
+			_dash(id, e, dt)
+			continue
 		if e.wind > 0.0:  # telegraphing: stands still, then the hit lands on whoever is still in front
 			e.wind -= dt
-			e.anim = 1
+			e.anim = 1 if e.move != "charge" else 3
 			if e.wind <= 0.0:
-				_strike(id, e)
-				e.cool = k.cool
-				e.anim = 3
+				if e.move == "charge":
+					e.dash = k.charge_len / k.charge_speed
+					e.dash_hit = []
+					e.anim = 4
+					events.append(["strike", id])
+				else:
+					_strike(id, e)
+					e.cool = k.cool * rage
+					e.anim = 3
 			continue
 		var t := _target(e)
 		if t < 0:
@@ -246,18 +330,27 @@ func _move_enemies(dt: float) -> void:
 		var goal: Vector2 = e.waypoint if e.wp else heroes[t].pos
 		var to: Vector2 = goal - e.pos
 		var dist := to.length()
+		if boss and not e.wp and e.charge_cool <= 0.0 and dist > 5.0 and dist < k.charge_len:
+			e.rot = atan2(to.x, to.y)
+			e.move = "charge"
+			e.wind = k.charge_windup * rage
+			e.wdir = to / dist
+			e.charge_cool = k.charge_cool
+			events.append(["windup", id, e.wind, k.charge_len, e.wdir.x, e.wdir.y, CHARGE_COS])
+			continue
 		if not e.wp and dist < k.reach + HERO_RADIUS:
 			e.rot = atan2(to.x, to.y)
 			if e.cool <= 0.0:
-				e.wind = k.windup
+				e.move = "slam" if boss else "hit"
+				e.wind = k.windup * rage
 				e.wdir = to / maxf(dist, 0.001)
 				e.anim = 1
-				events.append(["windup", id, k.windup, k.reach + HERO_RADIUS, e.wdir.x, e.wdir.y])
+				events.append(["windup", id, e.wind, k.reach + HERO_RADIUS, e.wdir.x, e.wdir.y, -1.0 if boss else STRIKE_COS])
 			else:
 				e.anim = 3
 			continue
 		e.anim = 0
-		var move: Vector2 = to / maxf(dist, 0.001) * k.speed * dt
+		var move: Vector2 = to / maxf(dist, 0.001) * k.speed / rage * dt
 		if e.side > 0.0:  # walking round something in the way
 			e.side -= dt
 			move = (e.side_dir + to / maxf(dist, 0.001) * 0.3).normalized() * k.speed * dt
@@ -266,8 +359,9 @@ func _move_enemies(dt: float) -> void:
 			if o != e:
 				var away: Vector2 = e.pos - o.pos
 				var d := away.length()
-				if d < 0.9 and d > 0.001:
-					move += away / d * (0.9 - d) * 0.5
+				var room: float = k.radius + KINDS[o.kind].radius + 0.15
+				if d < room and d > 0.001:
+					move += away / d * (room - d) * 0.5
 		var before: Vector2 = e.pos
 		e.pos += move
 		e.rot = atan2(move.x, move.y)
@@ -280,14 +374,33 @@ func _move_enemies(dt: float) -> void:
 
 func _strike(id: int, e: Dictionary) -> void:
 	var k: Dictionary = KINDS[e.kind]
-	events.append(["strike", id])
+	events.append(["strike", id] if e.move != "slam" else ["slam", id, e.pos.x, e.pos.y, k.reach + HERO_RADIUS])
 	for i in 2:
 		if heroes[i].down:
 			continue
 		var to: Vector2 = heroes[i].pos - e.pos
 		var d := to.length()
-		if d < k.reach + HERO_RADIUS + 0.15 and (d < 0.4 or to.normalized().dot(e.wdir) > STRIKE_COS):
+		var in_front: bool = d < 0.4 or to.normalized().dot(e.wdir) > STRIKE_COS or e.move == "slam"
+		if d < k.reach + HERO_RADIUS + 0.15 and in_front:
 			_hurt(i, k.dmg)
+
+
+func _dash(id: int, e: Dictionary, dt: float) -> void:
+	var k: Dictionary = KINDS[e.kind]
+	var before: Vector2 = e.pos
+	e.pos = resolve(e.pos + e.wdir * k.charge_speed * dt, k.radius, circles, boxes, play)
+	e.dash -= dt
+	e.anim = 4
+	for i in 2:
+		if not heroes[i].down and not (i in e.dash_hit) and heroes[i].pos.distance_to(e.pos) < k.radius + HERO_RADIUS + 0.3:
+			e.dash_hit.append(i)
+			_hurt(i, k.charge_dmg)
+	if e.pos.distance_to(before) < k.charge_speed * dt * 0.3:
+		e.dash = 0.0  # ran into something
+	if e.dash <= 0.0:
+		e.dash = 0.0
+		e.cool = 0.8
+		e.anim = 3
 
 
 static func lob_time(dist: float) -> float:
@@ -357,7 +470,7 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float) -> voi
 		return
 	var e: Dictionary = enemies[id]
 	e.hp -= amount
-	if stun > 0.0:
+	if stun > 0.0 and not KINDS[e.kind].get("boss", false):  # the brute shrugs off staggers
 		e.stun = stun
 		e.pos += push * 0.2
 		if e.wind > 0.0:
@@ -381,6 +494,8 @@ func _hurt(i: int, amount: float) -> void:
 	var h: Dictionary = heroes[i]
 	if h.down:
 		return
+	if i == ASH and h.guard:
+		amount *= GUARD_TAKEN
 	h.hp = maxf(0.0, h.hp - amount)
 	events.append(["hurt", i, amount])
 	if h.hp <= 0.0:
@@ -430,4 +545,5 @@ func snapshot() -> Array:
 	for id in pickups:
 		ps.append_array([id, pickups[id].x, pickups[id].y])
 	return [state, wave, potions, heroes[ASH].hp, heroes[ANA].hp, heroes[ASH].down, heroes[ANA].down,
-		heroes[ANA].revive_t / REVIVE_TIME, es, ps, kills, contribution[ASH], contribution[ANA]]
+		heroes[ANA].revive_t / REVIVE_TIME, es, ps, kills, contribution[ASH], contribution[ANA],
+		stage, STAGES[stage].waves.size(), heroes[ASH].guard]
