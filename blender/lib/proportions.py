@@ -31,7 +31,8 @@ PRESETS = {
     # B: smaller and cute (recommended)
     "B": dict(head=dict(uni=1.3), legs=dict(len=0.84, thick=0.9), arms=dict(len=0.9, thick=0.8),
               spine=dict(len=0.92, wide=0.86, thick=0.95), pelvis=dict(wide=0.92), clavicles=dict(len=0.82),
-              neck=dict(len=0.8, thick=0.88), hands=dict(uni=0.9), height=0.86, eyes=1.1),
+              neck=dict(len=0.8, thick=0.88), hands=dict(uni=0.9), height=0.86, eyes=1.1,
+              face=dict(jaw=0.14, chin=0.1, brow=0.007, brows_thin=0.75)),
     # C: closest to a storybook child
     "C": dict(head=dict(uni=1.45), legs=dict(len=0.74, thick=0.86), arms=dict(len=0.84, thick=0.74),
               spine=dict(len=0.86, wide=0.8, thick=0.92), pelvis=dict(wide=0.88), clavicles=dict(len=0.75),
@@ -99,6 +100,44 @@ def _scale_eyes(ob, f):
             v.co = c + (v.co - c) * f
 
 
+def _smooth(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def soften_face(body, eyes, brows, jaw=0.14, chin=0.1, brow=0.007, brows_thin=0.75):
+    """Younger, softer face on the muscular base head: narrower jaw and chin pulled in under the
+    eyes, a lighter brow ridge, thinner eyebrows. Works in the body's own space (front is -y)."""
+    ev = [v.co for v in eyes.data.vertices]
+    ez = sum(c.z for c in ev) / len(ev)
+    ey = sum(c.y for c in ev) / len(ev)
+    cy = ey + 0.06  # roughly the middle of the head, front to back
+    head = body.vertex_groups["Head"].index
+    for v in body.data.vertices:
+        w = next((g.weight for g in v.groups if g.group == head), 0.0)
+        if w <= 0.0:
+            continue
+        co = v.co
+        front = _smooth(cy + 0.02, ey, co.y)          # 1 at the face, 0 behind the ears
+        below = ez - 0.015 - co.z
+        if below > 0:
+            k = _smooth(0.0, 0.11, below) * (1 - _smooth(0.13, 0.18, below)) * (0.35 + 0.65 * front) * w
+            co.x *= 1 - jaw * k
+            co.y = cy + (co.y - cy) * (1 - chin * k)
+        above = co.z - ez
+        if 0.0 < above < 0.05:
+            bump = 1 - abs(above - 0.025) / 0.025
+            co.y += brow * bump * front * w
+    body.data.update()
+    if brows is not None:
+        bv = brows.data.vertices
+        bz = sum(v.co.z for v in bv) / len(bv)
+        for v in bv:
+            v.co.z = bz + (v.co.z - bz) * brows_thin
+            v.co.y += brow * 0.8
+        brows.data.update()
+
+
 def reshape(arm, meshes, name="B", ground_mesh=None):
     """Apply preset `name` to `arm` and the meshes skinned to it. Returns the new standing height."""
     preset = PRESETS[name]
@@ -134,10 +173,15 @@ def reshape(arm, meshes, name="B", ground_mesh=None):
         ob.data.update()
         if ob.name.split(".")[0] == "Eyes" and preset.get("eyes", 1.0) != 1.0:
             _scale_eyes(ob, preset["eyes"])
+    if "face" in preset:
+        by_name = {o.name.split(".")[0]: o for o in meshes}
+        if "Eyes" in by_name:
+            soften_face(ground, by_name["Eyes"], by_name.get("Eyebrows"), **preset["face"])
     # edit bones: same transforms, roll kept (directions do not change)
     view = bpy.context.view_layer
     for o in view.objects:
-        o.select_set(False)
+        if o is not None:
+            o.select_set(False)
     view.objects.active = arm
     arm.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT")

@@ -15,7 +15,7 @@ hair = yom.attach_rigged(arm, f"{yom.PATHS['hair']}/Hair_SimpleParted.gltf")[0]
 proportions.reshape(arm, [body, hair, *ex.values()], os.environ.get("YOM_CUTE", "B"), ground_mesh=body)
 m = c.Marks(arm)
 hair.data.materials[0] = g.recolor(hair.data.materials[0], "MI_Ash_Hair", (0.78, 0.6, 0.3))
-ex["Eyebrows"].data.materials[0] = g.recolor(ex["Eyebrows"].data.materials[0], "MI_Ash_Brows", (0.45, 0.32, 0.17))
+ex["Eyebrows"].data.materials[0] = g.recolor(ex["Eyebrows"].data.materials[0], "MI_Ash_Brows", (0.62, 0.46, 0.26))
 
 tee_c = g.material("MI_Ash_Tee", (0.9, 0.89, 0.86), rough=0.9)
 denim_c = g.material("MI_Ash_Jacket", (0.1, 0.2, 0.4), rough=0.85)
