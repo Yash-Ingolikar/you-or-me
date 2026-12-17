@@ -1,7 +1,8 @@
 extends Node3D
 ## Gate G1 spike: Cubbon Park with Ash, Ana and up to 32 enemies, the three looks, two quality
 ## presets and a built-in fps benchmark that writes bench_<gpu name>.txt next to the game.
-## Keys: WASD move Ash, 1/2/3 look, E enemies 0/16/32, Q quality, B benchmark, Esc quit.
+## Keys: WASD move your hero, 1/2/3 look, E enemies 0/16/32, Q quality, B benchmark, Esc quit.
+## Online: Host gives a room code; the partner types it and presses Join (host plays Ash, partner Ana).
 
 const ASH := "res://assets/characters/ash.glb"
 const ANA := "res://assets/characters/ana.glb"
@@ -32,6 +33,13 @@ var bench_frames := PackedFloat32Array()
 var bench_lines: PackedStringArray = []
 var bench_done_text := ""
 var rng := RandomNumberGenerator.new()
+var net: Net
+var lobby_status: Label
+var code_edit: LineEdit
+var partner_target := {}   # latest network state of the other hero: pos, rot, anim
+var send_timer := 0.0
+var states_received := 0
+var auto_quit := -1.0
 
 
 func _ready() -> void:
@@ -40,6 +48,11 @@ func _ready() -> void:
 	_load_arena()
 	_spawn_heroes()
 	_build_hud()
+	net = Net.new()
+	net.name = "Net"
+	add_child(net)
+	net.status_changed.connect(func(t): lobby_status.text = t; _auto_code(t))
+	_build_lobby()
 	set_quality("low")
 	set_curse(0.0)
 	set_enemy_count(16)
@@ -48,6 +61,78 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
+		if arg == "--auto-host":
+			net.host()
+		if arg.begins_with("--auto-join-file="):
+			_auto_join(arg.trim_prefix("--auto-join-file="))
+		if arg.begins_with("--quit-after="):
+			auto_quit = float(arg.trim_prefix("--quit-after="))
+
+
+# ---------------------------------------------------------------- online (spike)
+
+func me() -> Node3D:
+	return ana if (net.online or net.code != "") and not net.is_host and net.rtc != null else ash
+
+
+func partner() -> Node3D:
+	return ash if me() == ana else ana
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _hero_state(pos: Vector3, rot: float, anim: String) -> void:
+	partner_target = {"pos": pos, "rot": rot, "anim": anim}
+	states_received += 1
+
+
+func _send_state(delta: float) -> void:
+	send_timer += delta
+	if not net.online or send_timer < 0.05:
+		return
+	send_timer = 0.0
+	var h := me()
+	var ap: AnimationPlayer = ash_anim if h == ash else ana_anim
+	_hero_state.rpc(h.position, h.rotation.y, ap.current_animation)
+
+
+func _build_lobby() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var box := HBoxContainer.new()
+	box.position = Vector2(16, 120)
+	layer.add_child(box)
+	var host_btn := Button.new()
+	host_btn.text = "Host"
+	host_btn.pressed.connect(func(): net.host(); host_btn.release_focus())
+	box.add_child(host_btn)
+	code_edit = LineEdit.new()
+	code_edit.placeholder_text = "room code"
+	code_edit.custom_minimum_size = Vector2(130, 0)
+	box.add_child(code_edit)
+	var join_btn := Button.new()
+	join_btn.text = "Join"
+	join_btn.pressed.connect(func(): net.join(code_edit.text); join_btn.release_focus(); code_edit.release_focus())
+	box.add_child(join_btn)
+	lobby_status = Label.new()
+	lobby_status.text = "Play solo, or Host / Join to test online"
+	lobby_status.add_theme_color_override("font_outline_color", Color.BLACK)
+	lobby_status.add_theme_constant_override("outline_size", 6)
+	box.add_child(lobby_status)
+
+
+func _auto_code(text: String) -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--code-file=") and net.is_host and net.code != "":
+			var f := FileAccess.open(arg.trim_prefix("--code-file="), FileAccess.WRITE)
+			f.store_string(net.code)
+			f.close()
+
+
+func _auto_join(path: String) -> void:
+	while not FileAccess.file_exists(path):
+		await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.5).timeout
+	net.join(FileAccess.get_file_as_string(path))
 
 
 ## --shot=out.png [--curse=0.5] [--enemies=32]: save one frame and quit (for checking looks)
@@ -188,34 +273,54 @@ func _process(delta: float) -> void:
 	cam.position = target + CAM_OFFSET
 	cam.look_at(target + Vector3(0, 1.0, 0), Vector3.UP)
 	_bench_step(frame)
+	_send_state(delta)
 	_update_hud()
+	if auto_quit > 0.0:
+		auto_quit -= delta
+		if auto_quit <= 0.0:
+			print("net result: online=%s host=%s code=%s states_received=%d partner_pos=%s" % [
+				net.online, net.is_host, net.code, states_received, partner().position])
+			get_tree().quit()
 
 
 func _move_heroes(delta: float) -> void:
+	var h := me()
+	var h_anim: AnimationPlayer = ash_anim if h == ash else ana_anim
+	var p := partner()
+	var p_anim: AnimationPlayer = ana_anim if h == ash else ash_anim
 	var dir := Vector3.ZERO
-	if bench_run.is_empty():
+	if bench_run.is_empty() and not (code_edit and code_edit.has_focus()):
 		if Input.is_key_pressed(KEY_W): dir.z -= 1
 		if Input.is_key_pressed(KEY_S): dir.z += 1
 		if Input.is_key_pressed(KEY_A): dir.x -= 1
 		if Input.is_key_pressed(KEY_D): dir.x += 1
+	if auto_quit > 0.0 and dir == Vector3.ZERO:
+		dir = Vector3(sin(Time.get_ticks_msec() / 900.0), 0, cos(Time.get_ticks_msec() / 900.0))  # test runs walk in circles
 	if dir != Vector3.ZERO:
 		dir = dir.normalized()
-		ash.position += dir * 4.5 * delta
-		ash.rotation.y = atan2(dir.x, dir.z)
-		_play(ash_anim, "Jog_Fwd")
+		h.position += dir * 4.5 * delta
+		h.rotation.y = atan2(dir.x, dir.z)
+		_play(h_anim, "Jog_Fwd")
 	else:
-		_play(ash_anim, "Idle")
-	# Ana stands in for the second player: she follows a step to Ash's side
-	var goal := ash.position + ash.basis.x * -1.2
-	var to_goal := goal - ana.position
+		_play(h_anim, "Idle")
+	if net.online and not partner_target.is_empty():
+		# the partner's hero follows what their PC sends, smoothed
+		p.position = p.position.lerp(partner_target.pos, minf(1.0, 12.0 * delta))
+		p.rotation.y = lerp_angle(p.rotation.y, partner_target.rot, minf(1.0, 12.0 * delta))
+		if partner_target.anim != "":
+			_play(p_anim, partner_target.anim)
+		return
+	# solo: the other hero follows a step to the side
+	var goal := h.position + h.basis.x * (-1.2 if h == ash else 1.2)
+	var to_goal := goal - p.position
 	to_goal.y = 0
 	if to_goal.length() > 0.3:
 		var step := to_goal.normalized() * minf(4.5 * delta, to_goal.length())
-		ana.position += step
-		ana.rotation.y = atan2(step.x, step.z)
-		_play(ana_anim, "Jog_Fwd" if to_goal.length() > 1.5 else "Walk")
+		p.position += step
+		p.rotation.y = atan2(step.x, step.z)
+		_play(p_anim, "Jog_Fwd" if to_goal.length() > 1.5 else "Walk")
 	else:
-		_play(ana_anim, "Idle")
+		_play(p_anim, "Idle")
 
 
 func _play(ap: AnimationPlayer, clip: String) -> void:

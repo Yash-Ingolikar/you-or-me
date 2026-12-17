@@ -1,0 +1,13 @@
+# You or Me? lobby: hands out room codes and passes WebRTC connection details between the two PCs.
+# Deploy from this folder with: npx wrangler deploy   (free Workers plan)
+name = "you-or-me-lobby"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
