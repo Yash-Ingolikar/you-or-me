@@ -1,0 +1,915 @@
+extends Node3D
+## Gate G2: the first playable online fight, Cubbon Park stage 1.
+## The host's game runs the fight rules (Combat) and sends what happens; the partner's game draws it.
+## Each player moves their own hero on their own PC and sends its position (host = Ash, partner = Ana).
+## Keys: WASD move, mouse aim, left click attack, 1/2 or wheel weapons, Q potion,
+## Ana: hold right click to heal Ash, hold E beside him to revive. F1 quality, F2 look, Esc quit.
+
+const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
+const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb"]
+const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle"], ["Sprint", "Punch_Jab", "Hit_Chest", "Idle"]]
+const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
+const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
+const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot"}
+const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Shoot": 1.6, "Hit_Chest": 1.6,
+	"Zombie_Scratch": 1.4, "Punch_Jab": 1.3, "Interact": 1.0}
+const HERO_SPEED := 4.5
+const LEASH := 15.0
+const SIM_DT := 1.0 / 30.0
+const NAMES := ["Ash", "Ana"]
+const COLORS := [Color(0.35, 0.62, 0.95), Color(0.93, 0.36, 0.42)]
+
+var env: Environment
+var sun: DirectionalLight3D
+var cam: Camera3D
+var lamp_mats: Array = []
+var heroes: Array = []        # Node3D per hero
+var hero_aps: Array = []
+var hero_action := [{"clip": "", "t": 0.0}, {"clip": "", "t": 0.0}]
+var spawns: Array = []
+var stick: Node3D
+var combat := Combat.new()
+var sim_acc := 0.0
+var snap: Array = []          # latest stage snapshot (from our own Combat, or from the host)
+var enemy_views := {}         # id -> {node, ap, kind, pos, rot, anim}
+var pools := [[], []]
+var dying: Array = []
+var shot_views := {}          # id -> {node, dir, left, speed}
+var pickup_views := {}
+var meshes := {}
+var weapon_i := 0
+var cool := 0.0
+var heal_on := false
+var revive_on := false
+var curse := -1.0
+var quality := "low"
+var net: Net
+var partner_target := {}
+var send_timer := 0.0
+var snap_timer := 0.0
+var stats := {"snaps": 0, "states": 0, "events": 0}
+var autoplay := false
+var auto_quit := -1.0
+var shake := 0.0
+# HUD
+var bars: Array = []
+var wave_label: Label
+var banner: Label
+var banner_t := 0.0
+var slots_label: Label
+var potion_label: Label
+var hint_label: Label
+var fps_label: Label
+var lobby_status: Label
+var code_edit: LineEdit
+var lobby_box: Control
+
+
+func _ready() -> void:
+	if "--bench" in OS.get_cmdline_user_args() or "--spike" in OS.get_cmdline_user_args():
+		get_tree().change_scene_to_file.call_deferred("res://scenes/spike.tscn")
+		return
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	_build_world()
+	var markers := _load_arena()
+	_spawn_heroes()
+	_make_meshes()
+	for k in 2:
+		for i in 12:
+			_pool_add(k)
+	combat.setup(markers.gates, spawns, markers.colliders, markers.play, 7)
+	_build_hud()
+	net = Net.new()
+	net.name = "Net"
+	add_child(net)
+	net.status_changed.connect(func(t): lobby_status.text = t; _auto_code())
+	net.partner_connected.connect(_on_partner)
+	net.partner_left.connect(func(): _say("Your partner left", 3.0))
+	set_quality("low")
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--auto-host":
+			net.host()
+		elif arg.begins_with("--auto-join-file="):
+			_auto_join(arg.trim_prefix("--auto-join-file="))
+		elif arg.begins_with("--quit-after="):
+			auto_quit = float(arg.trim_prefix("--quit-after="))
+		elif arg == "--autoplay":
+			autoplay = true
+		elif arg.begins_with("--shot="):
+			_shoot(arg.trim_prefix("--shot="))
+	_say("Stage 1: survive the waves", 3.0)
+
+
+# ---------------------------------------------------------------- who is who
+
+func is_client() -> bool:
+	return net != null and net.rtc != null and not net.is_host
+
+
+func me() -> int:
+	return Combat.ANA if is_client() else Combat.ASH
+
+
+func other() -> int:
+	return 1 - me()
+
+
+func _on_partner() -> void:
+	if not is_client():
+		combat.reset()  # start the stage together
+	_say("Connected! You are %s" % NAMES[me()], 3.0)
+	_update_slots()
+
+
+# ---------------------------------------------------------------- network messages
+
+@rpc("any_peer", "unreliable_ordered")
+func _hero_state(pos: Vector3, rot: float, clip: String) -> void:
+	partner_target = {"pos": pos, "rot": rot, "clip": clip}
+	stats.states += 1
+
+
+@rpc("any_peer", "reliable")
+func _act(kind: String, dx: float, dz: float) -> void:
+	if is_client():
+		return
+	_apply_act(Combat.ANA, kind, Vector2(dx, dz))
+
+
+@rpc("authority", "unreliable_ordered")
+func _snap(data: Array) -> void:
+	snap = data
+	stats.snaps += 1
+
+
+@rpc("authority", "reliable")
+func _events(evs: Array) -> void:
+	stats.events += evs.size()
+	for ev in evs:
+		_fx(ev)
+
+
+func _apply_act(i: int, kind: String, dir: Vector2) -> void:
+	match kind:
+		"heal_on": combat.set_heal(i, true)
+		"heal_off": combat.set_heal(i, false)
+		"revive_on": combat.set_revive(i, true)
+		"revive_off": combat.set_revive(i, false)
+		"drink": combat.drink(i)
+		_: combat.act(i, kind, dir)
+
+
+func _send_act(kind: String, dir := Vector2.ZERO) -> void:
+	if is_client():
+		if net.online:
+			_act.rpc_id(1, kind, dir.x, dir.y)
+	else:
+		_apply_act(me(), kind, dir)
+
+
+# ---------------------------------------------------------------- per frame
+
+func _process(delta: float) -> void:
+	_local_hero(delta)
+	_partner_hero(delta)
+	if not is_client():
+		sim_acc += delta
+		while sim_acc >= SIM_DT:
+			sim_acc -= SIM_DT
+			combat.set_hero_pos(me(), _flat(heroes[me()].position))
+			if net.online and not partner_target.is_empty():
+				combat.set_hero_pos(other(), _flat(partner_target.pos))
+			elif not net.online:
+				combat.set_hero_pos(other(), _flat(heroes[other()].position))
+			combat.step(SIM_DT)
+		var evs := combat.events.duplicate()
+		combat.events.clear()
+		for ev in evs:
+			_fx(ev)
+		snap = combat.snapshot()
+		snap_timer += delta
+		if net.online:
+			if not evs.is_empty():
+				_events.rpc(evs)
+			if snap_timer >= 1.0 / 15.0:
+				snap_timer = 0.0
+				_snap.rpc(snap)
+	_draw_stage(delta)
+	_send_state(delta)
+	_camera(delta)
+	_update_hud(delta)
+	if auto_quit > 0.0:
+		auto_quit -= delta
+		if auto_quit <= 0.0:
+			print("g2 result: role=%s online=%s state=%s wave=%s kills=%s hp=%s/%s potions=%s snaps=%d states=%d events=%d enemies_drawn=%d" % [
+				NAMES[me()], net.online, snap[0] if snap.size() else "-", snap[1] if snap.size() else "-",
+				snap[10] if snap.size() else "-", snap[3] if snap.size() else "-", snap[4] if snap.size() else "-",
+				snap[2] if snap.size() else "-", stats.snaps, stats.states, stats.events, enemy_views.size()])
+			get_tree().quit()
+
+
+func _down(i: int) -> bool:
+	return snap.size() > 6 and bool(snap[5 + i])
+
+
+func _local_hero(delta: float) -> void:
+	var i := me()
+	var h: Node3D = heroes[i]
+	cool = maxf(0.0, cool - delta)
+	var typing := code_edit != null and code_edit.has_focus()
+	var dir := Vector3.ZERO
+	var aim := Vector2.ZERO
+	var fire := false
+	var want_heal := false
+	var want_revive := false
+	if autoplay or not get_window().has_focus():  # a window you are not in plays itself (handy for one-PC tests)
+		var ai := _ai(i)
+		dir = ai.move
+		aim = ai.aim
+		fire = ai.fire
+		want_heal = ai.heal
+		want_revive = ai.revive
+	elif not typing:
+		if Input.is_key_pressed(KEY_W): dir.z -= 1
+		if Input.is_key_pressed(KEY_S): dir.z += 1
+		if Input.is_key_pressed(KEY_A): dir.x -= 1
+		if Input.is_key_pressed(KEY_D): dir.x += 1
+		aim = _mouse_ground() - _flat(h.position)
+		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui()
+		want_heal = i == Combat.ANA and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		want_revive = i == Combat.ANA and Input.is_key_pressed(KEY_E)
+	if _down(i) or (snap.size() and snap[0] != "fight"):
+		dir = Vector3.ZERO
+		fire = false
+	if want_heal != heal_on:
+		heal_on = want_heal
+		_send_act("heal_on" if heal_on else "heal_off")
+	if want_revive != revive_on:
+		revive_on = want_revive
+		_send_act("revive_on" if revive_on else "revive_off")
+	var speed := HERO_SPEED * (0.55 if heal_on else 1.0)
+	if dir != Vector3.ZERO:
+		dir = dir.normalized()
+		var p := _flat(h.position) + Vector2(dir.x, dir.z) * speed * delta
+		p = Combat.resolve(p, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
+		var mate := _flat(heroes[other()].position)
+		if p.distance_to(mate) > LEASH:
+			p = mate + (p - mate).normalized() * LEASH
+		h.position = Vector3(p.x, 0, p.y)
+		h.rotation.y = atan2(dir.x, dir.z)
+	var weapon: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
+	if fire and cool <= 0.0 and aim.length() > 0.1:
+		cool = Combat.WEAPONS[weapon].cool
+		h.rotation.y = atan2(aim.x, aim.y)
+		_start_action(i, WEAPON_CLIPS[weapon], 0.45)
+		_send_act(weapon, aim)
+	elif heal_on:
+		_start_action(i, "Spell_Simple_Shoot", 0.2)
+	elif revive_on and _down(Combat.ASH):
+		_start_action(i, "Interact", 0.2)
+	_animate_hero(i, delta, dir != Vector3.ZERO)
+
+
+func _partner_hero(delta: float) -> void:
+	var i := other()
+	var h: Node3D = heroes[i]
+	if net.online and not partner_target.is_empty():
+		h.position = h.position.lerp(partner_target.pos, minf(1.0, 12.0 * delta))
+		h.rotation.y = lerp_angle(h.rotation.y, partner_target.rot, minf(1.0, 12.0 * delta))
+		if partner_target.clip != "":
+			_play(hero_aps[i], partner_target.clip)
+		return
+	if net.online or is_client():
+		return
+	# solo: the computer plays the other hero
+	var ai := _ai(i)
+	var moving: bool = ai.move != Vector3.ZERO and not _down(i)
+	if moving:
+		var p := _flat(h.position) + Vector2(ai.move.x, ai.move.z) * HERO_SPEED * 0.9 * delta
+		p = Combat.resolve(p, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
+		h.position = Vector3(p.x, 0, p.y)
+		h.rotation.y = atan2(ai.move.x, ai.move.z)
+	combat.set_heal(i, ai.heal)
+	combat.set_revive(i, ai.revive)
+	var w: String = HERO_WEAPONS[i][0 if i == Combat.ANA else (0 if ai.close else 1)]
+	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0:
+		heroes[i].set_meta("cool", Combat.WEAPONS[w].cool)
+		h.rotation.y = atan2(ai.aim.x, ai.aim.y)
+		_start_action(i, WEAPON_CLIPS[w], 0.45)
+		combat.act(i, w, ai.aim)
+	heroes[i].set_meta("cool", maxf(0.0, heroes[i].get_meta("cool", 0.0) - delta))
+	_animate_hero(i, delta, moving)
+
+
+## Simple computer control, used for the solo partner and for --autoplay test runs.
+func _ai(i: int) -> Dictionary:
+	var h: Node3D = heroes[i]
+	var me_p := _flat(h.position)
+	var mate_p := _flat(heroes[1 - i].position)
+	var target := Vector2.ZERO
+	var best := INF
+	for v in enemy_views.values():
+		var d: float = me_p.distance_to(v.pos)
+		if d < best:
+			best = d
+			target = v.pos
+	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 1.9,
+		"heal": false, "revive": false}
+	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 1.9 else 1):
+		weapon_i = 0 if best < 1.9 else 1
+		_update_slots()
+	var goal := mate_p
+	var keep := 2.5
+	if i == Combat.ANA:
+		if _down(Combat.ASH):
+			keep = 1.2
+			out.revive = me_p.distance_to(mate_p) < 2.0
+		elif snap.size() > 3 and float(snap[3]) < 105.0 and me_p.distance_to(mate_p) < 4.5:
+			out.heal = true
+			out.fire = false
+	elif best < 12.0 and best > 1.6:
+		goal = target
+		keep = 1.5
+	if me_p.distance_to(goal) > keep:
+		var d2 := (goal - me_p).normalized()
+		out.move = Vector3(d2.x, 0, d2.y)
+	return out
+
+
+func _start_action(i: int, clip: String, t: float) -> void:
+	if hero_action[i].clip != clip or hero_action[i].t < 0.1:
+		hero_aps[i].stop()
+	hero_action[i] = {"clip": clip, "t": t}
+
+
+func _animate_hero(i: int, delta: float, moving: bool) -> void:
+	var ap: AnimationPlayer = hero_aps[i]
+	hero_action[i].t -= delta
+	if _down(i):
+		if ap.current_animation != "Death01" and not ap.has_meta("dead"):
+			ap.play("Death01", 0.2)
+			ap.set_meta("dead", true)
+		return
+	ap.remove_meta("dead")
+	if hero_action[i].t > 0.0:
+		_play(ap, hero_action[i].clip)
+	else:
+		_play(ap, "Jog_Fwd" if moving else "Idle")
+
+
+func _play(ap: AnimationPlayer, clip: String) -> void:
+	if clip == "Death01":
+		if not ap.has_meta("dead"):
+			ap.play(clip, 0.2)
+			ap.set_meta("dead", true)
+		return
+	ap.remove_meta("dead")
+	if ap.current_animation != clip:
+		ap.play(clip, 0.15, CLIP_SPEED.get(clip, 1.0))
+
+
+func _send_state(delta: float) -> void:
+	send_timer += delta
+	if not net.online or send_timer < 0.05:
+		return
+	send_timer = 0.0
+	var h: Node3D = heroes[me()]
+	var ap: AnimationPlayer = hero_aps[me()]
+	_hero_state.rpc(h.position, h.rotation.y, "Death01" if _down(me()) else ap.current_animation)
+
+
+# ---------------------------------------------------------------- drawing the stage
+
+func _draw_stage(delta: float) -> void:
+	if snap.size() < 10:
+		return
+	var seen := {}
+	var es: PackedFloat32Array = snap[8]
+	for j in range(0, es.size(), 7):
+		var id := int(es[j])
+		seen[id] = true
+		var v: Dictionary = enemy_views.get(id, {})
+		if v.is_empty():
+			v = _pool_take(int(es[j + 1]))
+			v.pos = Vector2(es[j + 2], es[j + 3])
+			v.node.position = Vector3(es[j + 2], 0, es[j + 3])
+			enemy_views[id] = v
+		v.pos = Vector2(es[j + 2], es[j + 3])
+		v.rot = es[j + 4]
+		v.anim = int(es[j + 6])
+	for id in enemy_views.keys():
+		if not seen.has(id):
+			var v: Dictionary = enemy_views[id]
+			enemy_views.erase(id)
+			v.ap.play("Death01", 0.1)
+			v.t = 1.4
+			dying.append(v)
+	var k := minf(1.0, (12.0 if is_client() else 30.0) * delta)
+	for v in enemy_views.values():
+		var n: Node3D = v.node
+		n.position = n.position.lerp(Vector3(v.pos.x, 0, v.pos.y), k)
+		n.rotation.y = lerp_angle(n.rotation.y, v.rot, k)
+		var clip: String = ENEMY_CLIPS[v.kind][v.anim]
+		if v.ap.current_animation != clip:
+			v.ap.play(clip, 0.15, CLIP_SPEED.get(clip, 1.0))
+	for v in dying.duplicate():
+		v.t -= delta
+		if v.t <= 0.0:
+			dying.erase(v)
+			v.node.visible = false
+			pools[v.kind].append(v)
+	# potions on the ground
+	var ps: PackedFloat32Array = snap[9]
+	var seen_p := {}
+	for j in range(0, ps.size(), 3):
+		var id := int(ps[j])
+		seen_p[id] = true
+		if not pickup_views.has(id):
+			var m := MeshInstance3D.new()
+			m.mesh = meshes.potion
+			add_child(m)
+			m.position = Vector3(ps[j + 1], 0.35, ps[j + 2])
+			pickup_views[id] = m
+	for id in pickup_views.keys():
+		if not seen_p.has(id):
+			pickup_views[id].queue_free()
+			pickup_views.erase(id)
+	var bob := sin(Time.get_ticks_msec() / 250.0) * 0.08
+	for m in pickup_views.values():
+		m.position.y = 0.4 + bob
+		m.rotation.y += delta * 2.0
+	# thrown stones and cards (drawn on both screens; the host decides what they hit)
+	for id in shot_views.keys():
+		var s: Dictionary = shot_views[id]
+		var step: float = s.speed * delta
+		s.node.position += s.dir * step
+		s.node.rotation.y += delta * 14.0
+		s.left -= step
+		if s.left <= 0.0:
+			s.node.queue_free()
+			shot_views.erase(id)
+	# the curse creeps in as the waves go on
+	var target_curse := clampf(float(snap[1]) / 3.0, 0.0, 1.0) * 0.45 if snap[0] != "clear" else 0.5
+	if absf(target_curse - curse) > 0.002:
+		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
+		Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
+	# the stick is only in Ash's hand while it is the chosen weapon (or the partner is Ash)
+	stick.visible = me() != Combat.ASH or HERO_WEAPONS[0][weapon_i] == "stick"
+
+
+func _fx(ev: Array) -> void:
+	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived"]:
+		print("event %s: %s" % [NAMES[me()], ev])
+	match ev[0]:
+		"shot":
+			var m := MeshInstance3D.new()
+			m.mesh = meshes.stone if ev[2] == "stones" else meshes.card
+			add_child(m)
+			m.position = Vector3(ev[3], 1.2, ev[4])
+			var w: Dictionary = Combat.WEAPONS[ev[2]]
+			shot_views[ev[1]] = {"node": m, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed)}
+		"shot_end":
+			if shot_views.has(ev[1]):
+				shot_views[ev[1]].node.queue_free()
+				shot_views.erase(ev[1])
+		"hit":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty():
+				_puff(v.node.position + Vector3(0, 1.1, 0), Color(1, 0.9, 0.7), 6, 0.25)
+		"die":
+			var c := Color(0.45, 0.05, 0.05) if ev[2] == 0 else Color(0.55, 0.3, 0.85)
+			_puff(Vector3(ev[3], 0.9, ev[4]), c, 28, 0.7)
+		"hurt":
+			if ev[1] == me():
+				shake = 0.15
+				if hero_action[me()].t <= 0.0:
+					_start_action(me(), "Hit_Chest", 0.25)
+		"down":
+			_say("%s is down!" % NAMES[ev[1]] + ("  Ana: hold E beside him" if ev[1] == 0 else ""), 3.0)
+		"revived":
+			_say("Ash is back on his feet", 2.0)
+		"pickup":
+			_say("+1 potion", 1.0)
+		"drink":
+			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(1, 0.4, 0.6), 14, 0.5)
+		"wave":
+			_say("Wave %d of %d" % [ev[1], ev[2]], 2.0)
+		"clear":
+			_say("Stage 1 clear! Press Enter to play again", 999.0)
+		"failed":
+			_say("Ana fell. Restarting the stage...", 3.5)
+		"reset":
+			var i := me()
+			heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
+			if not net.online and not is_client():
+				heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
+			hero_aps[i].remove_meta("dead")
+
+
+func _puff(pos: Vector3, color: Color, amount: int, life: float) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = amount
+	p.lifetime = life
+	p.explosiveness = 0.95
+	p.mesh = meshes.bit
+	p.direction = Vector3.UP
+	p.spread = 80.0
+	p.initial_velocity_min = 1.5
+	p.initial_velocity_max = 4.0
+	p.gravity = Vector3(0, -6, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.4
+	p.color = color
+	add_child(p)
+	p.position = pos
+	p.emitting = true
+	get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
+
+
+# ---------------------------------------------------------------- camera and input
+
+func _camera(delta: float) -> void:
+	var a: Vector3 = heroes[0].position
+	var b: Vector3 = heroes[1].position
+	var target := (a + b) * 0.5
+	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45)
+	var want := target + Vector3(0, 10.5, 9.5) * zoom
+	cam.position = cam.position.lerp(want, minf(1.0, 6.0 * delta)) if cam.position != Vector3.ZERO else want
+	shake = maxf(0.0, shake - delta)
+	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
+	cam.look_at(cam.position - Vector3(0, 10.5, 9.5) * zoom + Vector3(0, 1.0, 0) + jitter, Vector3.UP)
+
+
+func _mouse_ground() -> Vector2:
+	var mp := get_viewport().get_mouse_position()
+	var o := cam.project_ray_origin(mp)
+	var d := cam.project_ray_normal(mp)
+	if absf(d.y) < 0.001:
+		return Vector2.ZERO
+	var t := (1.0 - o.y) / d.y   # aim at chest height
+	var hit := o + d * t
+	return Vector2(hit.x, hit.z)
+
+
+func _over_ui() -> bool:
+	return lobby_box.get_global_rect().grow(6).has_point(get_viewport().get_mouse_position())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var n: int = HERO_WEAPONS[me()].size()
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			weapon_i = (weapon_i + 1) % n
+			_update_slots()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			weapon_i = (weapon_i + n - 1) % n
+			_update_slots()
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	match event.keycode:
+		KEY_1, KEY_2, KEY_3, KEY_4:
+			var w: int = event.keycode - KEY_1
+			if w < HERO_WEAPONS[me()].size():
+				weapon_i = w
+				_update_slots()
+		KEY_Q: _send_act("drink")
+		KEY_ENTER, KEY_KP_ENTER:
+			if not is_client() and combat.state == "clear":
+				combat.reset()
+		KEY_F1: set_quality("high" if quality == "low" else "low")
+		KEY_F2:
+			curse = fmod(curse + 0.5, 1.5)
+			Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
+		KEY_ESCAPE: get_tree().quit()
+
+
+# ---------------------------------------------------------------- world (as in the G1 spike)
+
+func _build_world() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	env.sky.sky_material = ProceduralSkyMaterial.new()
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_sky_affect = 0.5
+	env.glow_enabled = true
+	env.glow_hdr_threshold = 1.2
+	env.adjustment_enabled = true
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 55.0
+	add_child(sun)
+	cam = Camera3D.new()
+	cam.fov = 50.0
+	cam.far = 400.0
+	add_child(cam)
+	cam.current = true
+
+
+func _load_arena() -> Dictionary:
+	var arena: Node3D = load("res://assets/places/cubbon.glb").instantiate()
+	Instancing.merge(arena)
+	add_child(arena)
+	var out := {"gates": [], "colliders": {}, "play": 30.0}
+	for n in arena.find_children("*", "Node3D", true, false):
+		if not n.has_meta("extras"):
+			continue
+		var ex: Dictionary = n.get_meta("extras")
+		var p: Vector3 = (n as Node3D).global_position
+		if n.name.begins_with("GATE_"):
+			out.gates.append(Vector2(p.x, p.z))
+		elif n.name == "SPAWN_Ash":
+			spawns.resize(2)
+			spawns[0] = Vector2(p.x, p.z)
+		elif n.name == "SPAWN_Ana":
+			spawns.resize(2)
+			spawns[1] = Vector2(p.x, p.z)
+		elif n.name == "COLLIDERS":
+			out.colliders = JSON.parse_string(str(ex.data))
+		elif n.name == "BOUNDS":
+			out.play = float(ex.play)
+	if spawns.size() < 2 or spawns[0] == null:
+		spawns = [Vector2(-0.7, 24), Vector2(0.7, 24)]
+	var seen := {}
+	for n in arena.find_children("*", "GeometryInstance3D", true, false):
+		var mesh: Mesh = null
+		if n is MeshInstance3D:
+			mesh = n.mesh
+		elif n is MultiMeshInstance3D and n.multimesh:
+			mesh = n.multimesh.mesh
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var mat := mesh.surface_get_material(i)
+			if mat is BaseMaterial3D and mat.resource_name.contains("Lamp_Glow") and not seen.has(mat):
+				seen[mat] = true
+				lamp_mats.append(mat)
+	print("arena: %d gates, %d circle + %d box colliders, play %.0f" % [out.gates.size(),
+		out.colliders.get("circles", []).size(), out.colliders.get("boxes", []).size(), out.play])
+	return out
+
+
+func _spawn_heroes() -> void:
+	for i in 2:
+		var h: Node3D = load(HERO_PATHS[i]).instantiate()
+		add_child(h)
+		h.position = Vector3(spawns[i].x, 0, spawns[i].y)
+		h.rotation.y = PI
+		heroes.append(h)
+		var ap: AnimationPlayer = h.find_child("AnimationPlayer", true, false)
+		ap.play("Idle")
+		hero_aps.append(ap)
+	# Ash's stick, held in his right hand
+	var sk: Skeleton3D = heroes[0].find_child("Skeleton3D", true, false)
+	var att := BoneAttachment3D.new()
+	att.bone_name = "hand_r"
+	sk.add_child(att)
+	stick = MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.025
+	cyl.bottom_radius = 0.035
+	cyl.height = 0.95
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.27, 0.14)
+	cyl.material = wood
+	(stick as MeshInstance3D).mesh = cyl
+	att.add_child(stick)
+	stick.position = Vector3(0, 0.08, 0.35)
+	stick.rotation_degrees = Vector3(90, 0, 0)
+
+
+func _make_meshes() -> void:
+	var stone := SphereMesh.new()
+	stone.radius = 0.09
+	stone.height = 0.16
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.55, 0.53, 0.5)
+	stone.material = sm
+	var card := BoxMesh.new()
+	card.size = Vector3(0.2, 0.01, 0.28)
+	var cm := StandardMaterial3D.new()
+	cm.albedo_color = Color(1, 0.95, 0.9)
+	cm.emission_enabled = true
+	cm.emission = Color(1.0, 0.25, 0.35)
+	cm.emission_energy_multiplier = 1.6
+	card.material = cm
+	var potion := CylinderMesh.new()
+	potion.top_radius = 0.07
+	potion.bottom_radius = 0.13
+	potion.height = 0.3
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color(1.0, 0.35, 0.55)
+	pm.emission_enabled = true
+	pm.emission = Color(1.0, 0.3, 0.55)
+	pm.emission_energy_multiplier = 2.5
+	potion.material = pm
+	var bit := BoxMesh.new()
+	bit.size = Vector3(0.08, 0.08, 0.08)
+	var bm := StandardMaterial3D.new()
+	bm.vertex_color_use_as_albedo = true
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bit.material = bm
+	meshes = {"stone": stone, "card": card, "potion": potion, "bit": bit}
+
+
+func _pool_add(kind: int) -> void:
+	var n: Node3D = load(ENEMY_PATHS[kind]).instantiate()
+	add_child(n)
+	n.visible = false
+	pools[kind].append({"node": n, "ap": n.find_child("AnimationPlayer", true, false), "kind": kind,
+		"pos": Vector2.ZERO, "rot": 0.0, "anim": 0, "t": 0.0})
+
+
+func _pool_take(kind: int) -> Dictionary:
+	if pools[kind].is_empty():
+		_pool_add(kind)
+	var v: Dictionary = pools[kind].pop_back()
+	v.node.visible = true
+	return v
+
+
+func set_quality(q: String) -> void:
+	quality = q
+	var vp := get_viewport()
+	if q == "low":
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.scaling_3d_scale = 0.75
+		env.ssao_enabled = false
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+	else:
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		vp.scaling_3d_scale = 1.0
+		env.ssao_enabled = true
+		RenderingServer.directional_shadow_atlas_set_size(4096, true)
+
+
+static func _flat(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
+
+
+# ---------------------------------------------------------------- HUD
+
+func _label(parent: Node, size: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_constant_override("outline_size", 6)
+	parent.add_child(l)
+	return l
+
+
+## Stretch a label across the screen at a height (fraction of the screen plus pixels), text centred.
+func _wide(l: Label, frac: float, px: float) -> void:
+	l.anchor_left = 0.0
+	l.anchor_right = 1.0
+	l.anchor_top = frac
+	l.anchor_bottom = frac
+	l.offset_top = px
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	# both health bars, top centre
+	var top := HBoxContainer.new()
+	root.add_child(top)
+	top.anchor_right = 1.0
+	top.offset_top = 12.0
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_theme_constant_override("separation", 40)
+	for i in 2:
+		var box := VBoxContainer.new()
+		top.add_child(box)
+		var name_l := _label(box, 18)
+		name_l.text = NAMES[i]
+		var bg := ColorRect.new()
+		bg.color = Color(0, 0, 0, 0.55)
+		bg.custom_minimum_size = Vector2(300, 16)
+		box.add_child(bg)
+		var fg := ColorRect.new()
+		fg.color = COLORS[i]
+		fg.size = Vector2(300, 16)
+		bg.add_child(fg)
+		bars.append({"fg": fg, "name": name_l})
+	wave_label = _label(root, 18)
+	_wide(wave_label, 0.0, 66.0)
+	banner = _label(root, 34)
+	_wide(banner, 0.32, 0.0)
+	# weapons and potions, bottom centre
+	var bottom := VBoxContainer.new()
+	root.add_child(bottom)
+	bottom.anchor_left = 0.0
+	bottom.anchor_right = 1.0
+	bottom.anchor_top = 1.0
+	bottom.anchor_bottom = 1.0
+	bottom.offset_top = -100.0
+	bottom.offset_bottom = -8.0
+	slots_label = _label(bottom, 22)
+	slots_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	potion_label = _label(bottom, 18)
+	potion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_label = _label(bottom, 14)
+	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fps_label = _label(root, 13)
+	fps_label.anchor_top = 1.0
+	fps_label.anchor_bottom = 1.0
+	fps_label.offset_left = 12.0
+	fps_label.offset_top = -112.0
+	# lobby: host or join, bottom left
+	lobby_box = HBoxContainer.new()
+	root.add_child(lobby_box)
+	lobby_box.anchor_top = 1.0
+	lobby_box.anchor_bottom = 1.0
+	lobby_box.offset_left = 12.0
+	lobby_box.offset_top = -150.0
+	lobby_box.offset_bottom = -118.0
+	var host_btn := Button.new()
+	host_btn.text = "Host"
+	host_btn.pressed.connect(func(): net.host(); host_btn.release_focus())
+	lobby_box.add_child(host_btn)
+	code_edit = LineEdit.new()
+	code_edit.placeholder_text = "room code"
+	code_edit.custom_minimum_size = Vector2(110, 0)
+	lobby_box.add_child(code_edit)
+	var join_btn := Button.new()
+	join_btn.text = "Join"
+	join_btn.pressed.connect(func(): net.join(code_edit.text); join_btn.release_focus(); code_edit.release_focus())
+	lobby_box.add_child(join_btn)
+	lobby_status = _label(lobby_box, 14)
+	lobby_status.text = "Playing solo. Host or Join to play together"
+	_update_slots()
+
+
+func _update_slots() -> void:
+	var ws: Array = HERO_WEAPONS[me()]
+	weapon_i = mini(weapon_i, ws.size() - 1)
+	var parts := PackedStringArray()
+	for j in ws.size():
+		var t := "%d %s" % [j + 1, WEAPON_NAMES[ws[j]]]
+		parts.append("[ %s ]" % t if j == weapon_i else t)
+	slots_label.text = "   ".join(parts)
+	hint_label.text = "WASD move   mouse aim   left click attack   Q potion" + (
+		"   right click (hold) heal Ash   E (hold) revive" if me() == Combat.ANA else "   1/2 or wheel: weapon")
+
+
+func _say(text: String, t: float) -> void:
+	banner.text = text
+	banner_t = t
+
+
+func _update_hud(delta: float) -> void:
+	banner_t -= delta
+	banner.visible = banner_t > 0.0
+	if snap.size() > 7:
+		for i in 2:
+			var frac := clampf(float(snap[3 + i]) / Combat.HERO_HP[i], 0.0, 1.0)
+			bars[i].fg.size.x = 300.0 * frac
+			bars[i].name.text = NAMES[i] + (" (you)" if i == me() else "") + ("  DOWN" if _down(i) else "")
+		wave_label.text = "Wave %d / %d    defeated %d" % [int(snap[1]) + 1, Combat.WAVES.size(), int(snap[10])]
+		potion_label.text = "Potions: %d" % int(snap[2])
+		if _down(Combat.ASH) and float(snap[7]) > 0.0:
+			banner.text = "Reviving Ash... %d%%" % int(float(snap[7]) * 100.0)
+			banner.visible = true
+	fps_label.text = "%d fps  %s quality (F1)" % [Engine.get_frames_per_second(), quality]
+
+
+# ---------------------------------------------------------------- test helpers
+
+func _auto_code() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--code-file=") and net.is_host and net.code != "":
+			var f := FileAccess.open(arg.trim_prefix("--code-file="), FileAccess.WRITE)
+			f.store_string(net.code)
+			f.close()
+
+
+func _auto_join(path: String) -> void:
+	while not FileAccess.file_exists(path):
+		await get_tree().create_timer(0.5).timeout
+	await get_tree().create_timer(0.5).timeout
+	net.join(FileAccess.get_file_as_string(path))
+
+
+## --shot=out.png [--shot-after=8]: save one frame after a few seconds of play, then quit
+func _shoot(path: String) -> void:
+	var wait := 8.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shot-after="):
+			wait = float(arg.trim_prefix("--shot-after="))
+	await get_tree().create_timer(wait).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit()

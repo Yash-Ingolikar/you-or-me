@@ -57,6 +57,7 @@ func _ready() -> void:
 	set_curse(0.0)
 	set_enemy_count(16)
 	if "--bench" in OS.get_cmdline_user_args():
+		get_window().mode = Window.MODE_MAXIMIZED
 		start_bench()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shot="):
