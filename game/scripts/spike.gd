@@ -356,6 +356,11 @@ func start_bench() -> void:
 	bench_queue.clear()
 	bench_lines = PackedStringArray()
 	bench_done_text = ""
+	# Warm-up pass (not measured): the first frames of each look and quality compile
+	# shaders, which made the first measured run look slow on both GPUs.
+	for q in ["low", "high"]:
+		for c in [0.0, 0.5, 1.0]:
+			bench_queue.append({"q": q, "n": 32, "c": c, "warm": true})
 	for q in ["low", "high"]:
 		for n in [16, 32]:
 			for c in [0.0, 0.5, 1.0]:
@@ -381,6 +386,10 @@ func _bench_step(frame: float) -> void:
 	if bench_run.is_empty():
 		return
 	bench_run.t += frame
+	if bench_run.get("warm", false):
+		if bench_run.t >= BENCH_WARMUP:
+			_next_bench()
+		return
 	if bench_run.t > BENCH_WARMUP:
 		bench_frames.append(frame)
 	if bench_run.t >= BENCH_WARMUP + BENCH_SECONDS:
