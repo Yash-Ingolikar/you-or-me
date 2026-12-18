@@ -33,7 +33,7 @@ func _init() -> void:
 	var waves_seen := 0
 	var far_hits := 0
 	var drops := 0
-	var fails := 0
+	var stage_fails := 0
 	var stages_cleared := 0
 	var total := 0
 	for st in Combat.STAGES:
@@ -64,7 +64,7 @@ func _init() -> void:
 			match ev[0]:
 				"wave": waves_seen += 1
 				"drop": drops += 1
-				"failed": fails += 1
+				"failed": stage_fails += 1
 				"stage_clear": stages_cleared += 1
 				"die": kills_total += 1
 				"hurt":
@@ -80,11 +80,11 @@ func _init() -> void:
 	var wave_count := 0
 	for st in Combat.STAGES:
 		wave_count += st.waves.size()
-	print("  level: state=%s stage=%d waves=%d kills=%d/%d fails=%d hp=%.0f/%.0f potions=%d drops=%d" % [
-		c.state, c.stage + 1, waves_seen, kills_total, total, fails, c.heroes[0].hp, c.heroes[1].hp, c.potions, drops])
+	print("  level: state=%s stage=%d waves=%d kills=%d/%d stage_fails=%d hp=%.0f/%.0f potions=%d drops=%d" % [
+		c.state, c.stage + 1, waves_seen, kills_total, total, stage_fails, c.heroes[0].hp, c.heroes[1].hp, c.potions, drops])
 	check(c.state == "clear" and stages_cleared == Combat.STAGES.size() - 1, "bots that dodge clear all 3 stages, brute included")
-	check(fails > 0 or (waves_seen == wave_count and kills_total >= total), "every wave spawns and every enemy can be killed (brute's dogs extra)")
-	check(fails > 0 or (drops >= wave_count and drops <= wave_count + 2), "one potion per wave (%d dropped)" % drops)
+	check(stage_fails > 0 or (waves_seen == wave_count and kills_total >= total), "every wave spawns and every enemy can be killed (brute's dogs extra)")
+	check(stage_fails > 0 or (drops >= wave_count and drops <= wave_count + 2), "one potion per wave (%d dropped)" % drops)
 	check(far_hits == 0, "heroes only take damage from an enemy in reach (%d far hits)" % far_hits)
 
 	# 1c. the brute: slam hits everyone around him, staggers don't stop him, a guarding Ash takes less
@@ -536,8 +536,8 @@ func _init() -> void:
 			c.step(0.05)
 			if not thrown and not c.lobs.is_empty():
 				thrown = true
-				if not stay:
-					c.set_hero_pos(0, c.heroes[0].pos + Vector2(3.0, 0))
+				if not stay:  # back away from him: the barrage's other laptops land to the sides
+					c.set_hero_pos(0, c.heroes[0].pos + Vector2(0, 3.2))
 			if thrown and c.lobs.is_empty():
 				break
 		if stay:
@@ -581,6 +581,74 @@ func _init() -> void:
 		if named:
 			break
 	check(named, "Mumbai stage 3 ends with the IT manager")
+
+	# 11. build 14: the IT manager's new moves, Mumbai weapons
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var bm := c.spawn(Combat.MANAGER, c.heroes[0].pos + Vector2(0, -8.0))
+	c.enemies[bm].wp = false
+	c.enemies[bm].throw_t = 0.0
+	c.enemies[bm].grid_t = 99.0
+	c.enemies[bm].summon_t = 99.0
+	for f in 20:
+		c.heroes[1].pos = Vector2(20, 20)
+		c.step(0.05)
+		if not c.lobs.is_empty():
+			break
+	check(c.lobs.size() == 3, "the IT manager throws a barrage of 3 laptops")
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	bm = c.spawn(Combat.MANAGER, Vector2(0, 0))
+	c.enemies[bm].wp = false
+	c.enemies[bm].grid_t = 0.0
+	c.enemies[bm].throw_t = 99.0
+	c.enemies[bm].summon_t = 99.0
+	c.enemies[bm].charge_cool = 99.0
+	c.heroes[1].pos = Vector2(20, 20)
+	c.set_hero_pos(0, Vector2(6, 6))
+	c.step(0.05)
+	check(c.cells.size() >= 20 and c.events.any(func(ev): return ev[0] == "grid"), "the spreadsheet storm lays a grid of cells")
+	var first_cell: Dictionary = c.cells.filter(func(cl): return cl.t < 2.0)[0]
+	var second_cell: Dictionary = c.cells.filter(func(cl): return cl.t > 2.0)[0]
+	c.set_hero_pos(0, second_cell.pos)
+	var hp_g: float = c.heroes[0].hp
+	for f in 34:  # first half blows (1.5 s): standing on a second-half cell is safe
+		c.enemies[bm].pos = Vector2(-25, -25)
+		c.step(0.05)
+	check(c.heroes[0].hp == hp_g, "standing on the second colour survives the first blast")
+	for f in 40:
+		c.enemies[bm].pos = Vector2(-25, -25)
+		c.step(0.05)
+	check(c.heroes[0].hp < hp_g, "staying put when the second half blows hurts")
+	c = fresh()
+	c.wave_live = true
+	c.timer = 99.0
+	c.heroes[0].cool = 0.0
+	c.act(Combat.ASH, "laser", Vector2(0, -1))
+	check(c.heroes[0].cool == 0.0, "no laser in Cubbon Park (it comes with Mumbai)")
+	c.level = 1
+	var l1 := c.spawn(Combat.JOGGER, c.heroes[0].pos + Vector2(0, -3.0))
+	var l2 := c.spawn(Combat.JOGGER, c.heroes[0].pos + Vector2(0.2, -6.0))
+	for id in [l1, l2]:
+		c.enemies[id].wp = false
+	var h1: float = c.enemies[l1].hp
+	var h2: float = c.enemies[l2].hp
+	c.act(Combat.ASH, "laser", Vector2(0, -1))
+	check(c.enemies[l1].hp < h1 and c.enemies[l2].hp < h2, "the laser goes through enemies in a line")
+	c = fresh()
+	c.wave_live = true
+	c.timer = 99.0
+	c.level = 1
+	var sh := []
+	for k in 4:
+		var sid := c.spawn(Combat.COMMUTER, c.heroes[1].pos + Vector2(k * 3.0, -4.0))
+		c.enemies[sid].wp = false
+		sh.append(sid)
+	c.act(Combat.ANA, "shock", Vector2(0, -1))
+	var zapped := sh.filter(func(id): return c.enemies[id].hp < Combat.KINDS[Combat.COMMUTER].hp).size()
+	check(zapped == 4, "Ana's shock jumps from enemy to enemy (4 hit)")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

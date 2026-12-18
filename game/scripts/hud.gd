@@ -14,6 +14,7 @@ const DEV_BUTTONS := [["Stage 1", "stage1"], ["Stage 2", "stage2"], ["Stage 3", 
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
+	"laser": "res://assets/ui/laser.svg", "shock": "res://assets/ui/shock.svg",
 	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg",
 	"slam": "res://assets/ui/slam.svg", "volley": "res://assets/ui/volley.svg",
 	"vines": "res://assets/ui/vines.svg", "bloom": "res://assets/ui/bloom.svg",

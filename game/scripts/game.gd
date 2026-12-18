@@ -15,6 +15,16 @@ const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets
 	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf", "res://assets/characters/zombie_commuter.glb",
 	"res://assets/characters/drone.gltf", "res://assets/characters/ninja.glb", "res://assets/characters/riot_brute.glb",
 	"res://assets/characters/it_manager.glb"]
+## Mumbai's neon lights: position, colour, energy, range
+const MUMBAI_LIGHTS := [
+	[Vector3(-27.5, 4.0, -15.0), Color(1.0, 0.55, 0.2), 2.2, 13.0],   # chai and market, west
+	[Vector3(-28.0, 4.0, 2.0), Color(0.2, 0.9, 1.0), 1.8, 11.0],      # mobile repair
+	[Vector3(27.5, 4.0, -14.0), Color(0.35, 1.0, 0.45), 2.0, 13.0],   # vada pav, east
+	[Vector3(28.0, 4.0, 4.0), Color(0.65, 0.3, 1.0), 2.0, 11.0],      # cyber cafe
+	[Vector3(0.0, 5.0, -29.0), Color(1.0, 0.3, 0.7), 2.4, 15.0],      # station neon
+	[Vector3(18.0, 6.0, -48.0), Color(0.5, 0.85, 1.0), 3.0, 16.0],    # IT tower lobby
+	[Vector3(0.0, 9.0, -6.0), Color(0.55, 0.6, 1.0), 1.2, 18.0],      # city glow over the forecourt
+]
 const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb"]
 const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0]  # drones hover
 ## per kind, clips for the anim codes: run, attack wind-up, hit, idle, charge (brute)
@@ -35,11 +45,12 @@ const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 
 	[1.0, Color(1, 1, 1), 2.1, 8], [1.25, Color(1, 1, 1), 2.2, 4], [1.5, Color(1, 1, 1), 2.1, 1]]
 const LOOPED := ["Run", "Walk", "Idle"]
 const STICK_CLIPS := ["Sword_Attack", "Punch_Cross", "OverhandThrow"]  # swing, backhand, overhead smash
-const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross"]
+const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross", "Pistol_Shoot"]
 const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines": "Spell_Simple_Shoot", "bloom": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
-const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
-const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
-const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot"}
+const ALL_WEAPONS := [["stick", "stones", "laser"], ["cards", "shock"]]  # Mumbai's tech joins from level 2
+const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards", "laser": "Laser pistol", "shock": "Shock chain"}
+const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot",
+	"laser": "Pistol_Shoot", "shock": "Spell_Simple_Shoot"}
 const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Shoot": 1.6, "Hit_Chest": 1.6,
 	"Zombie_Scratch": 1.2, "Punch_Jab": 1.0, "Interact": 1.0, "Attack": 2.2, "Idle_Attack": 1.25, "HitReact": 1.4,
 	"HitReact_Left": 1.4, "Death": 0.8}
@@ -87,6 +98,7 @@ var arena: Node3D
 var arena_level := 0
 var bolt_views: Array = []   # glowing drone bolts, pooled
 var lob_views: Array = []    # the IT manager's laptops in the air: {node, marker, from, to, t, dur}
+var cell_views: Array = []   # his spreadsheet storm: {node, mat, pos, half, t, dur}
 var bubble: Label3D          # the IT manager's speech bubble
 var bubble_t := 0.0
 var bubble_id := -1
@@ -456,7 +468,7 @@ func _local_hero(delta: float) -> void:
 	var speed := HERO_SPEED * (0.55 if heal_on or guard_on else 1.0) * (0.7 if attacking else 1.0)
 	if i == Combat.ASH and snap.size() > 21 and float(snap[21]) > 0.0:
 		speed *= Combat.RAGE.speed
-	var weapon: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
+	var weapon: String = _weapons(i)[mini(weapon_i, _weapons(i).size() - 1)]
 	if guard_on or heal_on:
 		fire = false
 	if fire and cool <= 0.0 and aim.length() > 0.1:
@@ -542,7 +554,7 @@ func _partner_hero(delta: float) -> void:
 		anims[i].act(POWER_CLIPS[Combat.HERO_POWERS[i][ai.power]])
 		face_t[i] = 0.45
 		combat.power(i, ai.power, ai.aim)
-	var w: String = HERO_WEAPONS[i][0 if i == Combat.ANA else (0 if ai.close else 1)]
+	var w: String = _weapons(i)[-1] if i == Combat.ANA else _weapons(i)[0 if ai.close else _weapons(i).size() - 1]
 	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0:
 		heroes[i].set_meta("cool", Combat.WEAPONS[w].cool)
 		face_t[i] = 0.45
@@ -571,8 +583,9 @@ func _ai(i: int) -> Dictionary:
 			target = v.pos
 	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
 		"heal": false, "guard": false, "revive": false, "drink": false, "power": -1}
-	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 2.3 else 1):
-		weapon_i = 0 if best < 2.3 else 1
+	var want_w := (0 if best < 2.3 else _weapons(i).size() - 1) if i == Combat.ASH else _weapons(i).size() - 1
+	if i == me() and weapon_i != want_w:
+		weapon_i = want_w
 		_update_slots()
 	var goal := mate_p
 	var keep := 2.5
@@ -620,6 +633,10 @@ func _ai(i: int) -> Dictionary:
 				dodge += away.normalized()
 		if Combat.KINDS[v.kind].get("boss", false) and i == Combat.ANA and away.length() < 5.0:
 			dodge += away.normalized() * 0.7
+	for cv in cell_views:
+		var dc: Vector2 = me_p - cv.pos
+		if cv.t < 0.9 and absf(dc.x) < cv.half + 0.3 and absf(dc.y) < cv.half + 0.3:
+			dodge += (Vector2(signf(dc.x), 0.0) if absf(dc.x) > absf(dc.y) else Vector2(0.0, signf(dc.y))) if dc.length() > 0.05 else Vector2(1, 0)
 	for l in lob_views:
 		var aw: Vector2 = me_p - Vector2(l.to.x, l.to.z)
 		if aw.length() < l.marker.scale.x + 0.8:
@@ -786,7 +803,7 @@ func _draw_stage(delta: float) -> void:
 		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
 		Look.apply(Look.at(Look.PLACES[arena_level], curse), env, sun, lamp_mats)
 	# the stick is only in Ash's hand while it is the chosen weapon (or the partner is Ash)
-	stick.visible = me() != Combat.ASH or HERO_WEAPONS[0][weapon_i] == "stick"
+	stick.visible = me() != Combat.ASH or _weapons(0)[weapon_i] == "stick"
 
 
 func _fx(ev: Array) -> void:
@@ -878,6 +895,41 @@ func _fx(ev: Array) -> void:
 			add_child(lap)
 			lap.position = from + Vector3(0, 2.6, 0)
 			lob_views.append({"node": lap, "marker": mk, "from": from + Vector3(0, 2.6, 0), "to": to, "t": 0.0, "dur": float(ev[5])})
+		"grid":  # the spreadsheet storm: a checkerboard of cells; the bright half blows first, then the rest
+			var n: int = ev[5]
+			var st: float = ev[4]
+			for gi in n:
+				for gj in n:
+					var p := Vector2(ev[2], ev[3]) + Vector2(gi - (n - 1) / 2.0, gj - (n - 1) / 2.0) * st
+					if p.length() > 29.5:
+						continue
+					var first: bool = (gi + gj) % 2 == 0
+					var pm := PlaneMesh.new()
+					pm.size = Vector2(st * 0.92, st * 0.92)
+					var cm := StandardMaterial3D.new()
+					cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					cm.albedo_color = Color(1.0, 0.15, 0.1, 0.3)
+					var cn := MeshInstance3D.new()
+					cn.mesh = pm
+					cn.material_override = cm
+					cn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					add_child(cn)
+					cn.position = Vector3(p.x, 0.07, p.y)
+					var dur: float = float(ev[6]) * (1.0 if first else 2.0)
+					cell_views.append({"node": cn, "mat": cm, "pos": p, "half": st / 2.0, "t": dur, "dur": dur, "first": first})
+		"cell":
+			_puff(Vector3(ev[1], 0.3, ev[2]), Color(1.6, 0.5, 0.3), 10, 0.4)
+		"beam":  # Ash's laser: a bright red-hot line for a blink
+			_streak(Vector3(ev[2], 1.2, ev[3]), Vector3(ev[4], 1.2, ev[5]), Color(2.6, 0.5, 0.4), 0.07, 0.14, false)
+			_puff(Vector3(ev[4], 1.2, ev[5]), Color(2.4, 0.8, 0.5), 6, 0.25)
+		"chain":  # Ana's shock: a jagged spark from her hand from enemy to enemy
+			var cp: PackedFloat32Array = ev[2]
+			for k in range(0, cp.size() - 2, 2):
+				var a3 := Vector3(cp[k], 1.15, cp[k + 1])
+				var b3 := Vector3(cp[k + 2], 1.15, cp[k + 3])
+				_streak(a3, b3, Color(1.2, 2.2, 2.8), 0.05, 0.25, true)
+				_puff(b3, Color(1.4, 2.2, 2.8), 8, 0.3)
 		"land":
 			_puff(Vector3(ev[1], 0.3, ev[2]), Color(0.5, 0.5, 0.55), 18, 0.6)
 			_puff(Vector3(ev[1], 0.4, ev[2]), Color(0.7, 1.6, 2.4), 12, 0.4)
@@ -1008,7 +1060,7 @@ func _fx(ev: Array) -> void:
 			advancing = true
 			_say("Stage clear!  Next: %s" % ev[2], 4.5)
 		"clear":
-			_say("Cubbon Park is safe... for now", 4.0)
+			_say("%s is safe... for now" % Combat.LEVELS[arena_level].name, 4.0)
 		"failed":
 			_say("Ana fell. Restarting the stage...", 3.5)
 		"reset":
@@ -1199,7 +1251,7 @@ func _draw_aim() -> void:
 	var i := me()
 	var h: Node3D = heroes[i]
 	var hp := _flat(h.position)
-	var w: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
+	var w: String = _weapons(i)[mini(weapon_i, _weapons(i).size() - 1)]
 	var alive: bool = snap.size() > 7 and snap[0] == "fight" and not _down(i)
 	var dir := aim_vec.normalized() if aim_vec.length() > 0.1 else Vector2(sin(h.rotation.y), cos(h.rotation.y))
 	var im: ImmediateMesh = aim.line.mesh
@@ -1231,7 +1283,7 @@ func _draw_aim() -> void:
 			var d: float = lerpf(0.6, Combat.WEAPONS.cards.range, k)
 			pts.append(Vector3(hp.x + dir.x * d, 0.07, hp.y + dir.y * d))
 		_ribbon(im, pts, dir, 0.06, 0.7)
-	var healing: bool = snap.size() > 16 and bool(snap[16])
+	var healing: bool = snap.size() > 16 and bool(snap[16]) and snap[0] == "fight" and not camp_on
 	aim.heal.visible = (i == Combat.ANA and heal_on and alive) or healing
 	if aim.heal.visible:
 		aim.heal.position = heroes[Combat.ANA].position + Vector3(0, 0.05, 0)
@@ -1268,13 +1320,22 @@ func _draw_fx(delta: float) -> void:
 			l.node.queue_free()
 			l.marker.queue_free()
 			lob_views.erase(l)
+	for cv in cell_views.duplicate():
+		cv.t -= delta
+		var due: float = cv.t / cv.dur
+		var live: bool = cv.first or cv.t < cv.dur * 0.5  # the second half lights up once the first has gone
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 70.0)
+		cv.mat.albedo_color = Color(1.0, 0.15 + 0.25 * pulse * (1.0 - due), 0.1, (0.55 + 0.3 * (1.0 - due)) if live else 0.16)
+		if cv.t <= 0.0:
+			cv.node.queue_free()
+			cell_views.erase(cv)
 	if bubble_t > 0.0:
 		bubble_t -= delta
 		var bv: Dictionary = enemy_views.get(bubble_id, {})
 		bubble.visible = bubble_t > 0.0 and not bv.is_empty()
 		if bubble.visible:
 			bubble.global_position = bv.node.position + Vector3(0, 3.0, 0)
-	var healing: bool = snap.size() > 16 and bool(snap[16])
+	var healing: bool = snap.size() > 16 and bool(snap[16]) and snap[0] == "fight" and not camp_on
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
 	var shell: bool = snap.size() > 22 and bool(snap[22])
@@ -1343,6 +1404,32 @@ func _draw_fx(delta: float) -> void:
 
 ## Stick swings leave a bright arc that sweeps across and fades (the smash: wider, warmer).
 ## Drone bolts: short glowing streaks, flying straight down their lanes.
+## A glowing line from a to b that fades out; jagged = a zig-zag spark.
+func _streak(a: Vector3, b: Vector3, c: Color, width: float, life: float, jagged: bool) -> void:
+	var pts := [a]
+	if jagged:
+		var side := (b - a).cross(Vector3.UP).normalized()
+		for k in range(1, 5):
+			pts.append(a.lerp(b, k / 5.0) + side * randf_range(-0.35, 0.35) + Vector3(0, randf_range(-0.2, 0.2), 0))
+	pts.append(b)
+	var mat := _glow_mat(c, false)
+	for k in pts.size() - 1:
+		var seg := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		var len: float = (pts[k + 1] - pts[k]).length()
+		bm.size = Vector3(width, width, maxf(0.01, len))
+		seg.mesh = bm
+		seg.material_override = mat
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(seg)
+		seg.position = (pts[k] + pts[k + 1]) / 2.0
+		if len > 0.01:
+			seg.look_at(pts[k + 1], Vector3.UP if absf((pts[k + 1] - pts[k]).normalized().y) < 0.99 else Vector3.RIGHT)
+		var tw := create_tween()
+		tw.tween_property(seg, "scale", Vector3(0.1, 0.1, 1.0), life)
+		tw.tween_callback(seg.queue_free)
+
+
 ## A thrown laptop: a dark base and an open lid with a glowing blue screen.
 func _laptop() -> Node3D:
 	var root := Node3D.new()
@@ -1553,7 +1640,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam_yaw -= event.relative.x * 0.008
 		cam_pitch = clampf(cam_pitch + event.relative.y * 0.005, deg_to_rad(22.0), deg_to_rad(72.0))
 	if event is InputEventMouseButton and event.pressed:
-		var n: int = HERO_WEAPONS[me()].size()
+		var n: int = _weapons(me()).size()
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			weapon_i = (weapon_i + 1) % n
 			_update_slots()
@@ -1565,7 +1652,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4:
 			var w: int = event.keycode - KEY_1
-			if w < HERO_WEAPONS[me()].size():
+			if w < _weapons(me()).size():
 				weapon_i = w
 				_update_slots()
 		KEY_Q:
@@ -2173,6 +2260,16 @@ func _load_arena(l: int) -> Dictionary:
 			if mat is BaseMaterial3D and mat.resource_name.contains("Lamp_Glow") and not seen.has(mat):
 				seen[mat] = true
 				lamp_mats.append(mat)
+	if l == 1:  # Mumbai's neon spills onto the ground: a few coloured lights, no shadows (cheap on laptops)
+		for li in MUMBAI_LIGHTS:
+			var o := OmniLight3D.new()
+			o.position = li[0]
+			o.light_color = li[1]
+			o.light_energy = li[2]
+			o.omni_range = li[3]
+			o.shadow_enabled = false
+			arena.add_child(o)
+	_update_slots()
 	print("arena: %d gates, %d circle + %d box colliders, play %.0f" % [out.gates.size(),
 		out.colliders.get("circles", []).size(), out.colliders.get("boxes", []).size(), out.play])
 	return out
@@ -2324,11 +2421,16 @@ static func _flat(v: Vector3) -> Vector2:
 
 # ---------------------------------------------------------------- HUD (see hud.gd)
 
+## The weapons a hero has on this level (the lab's tech only from Mumbai on).
+func _weapons(i: int) -> Array:
+	return ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= arena_level)
+
+
 func _update_slots() -> void:
 	if hud == null:
 		return
-	weapon_i = mini(weapon_i, HERO_WEAPONS[me()].size() - 1)
-	hud.set_slots(HERO_WEAPONS[me()], weapon_i, WEAPON_NAMES, me())
+	weapon_i = mini(weapon_i, _weapons(me()).size() - 1)
+	hud.set_slots(_weapons(me()), weapon_i, WEAPON_NAMES, me())
 
 
 func _say(text: String, t: float) -> void:
@@ -2402,6 +2504,12 @@ func _shoot(path: String) -> void:
 				e.pos = combat.heroes[Combat.ASH].pos + Vector2(-2.5, -8.0)
 				e.throw_t = 0.0
 				e.summon_t = 99.0
+				if "--shot-grid" in args:
+					e.grid_t = 0.0
+					e.throw_t = 99.0
+					e.charge_cool = 99.0
+					e.wind = 0.0
+					e.dash = 0.0
 		for kk in [Combat.RIOT, Combat.NINJA]:
 			var nid := combat.spawn(kk, combat.heroes[Combat.ASH].pos + (Vector2(3.0, -3.2) if kk == Combat.RIOT else Vector2(4.5, 0.5)))
 			combat.enemies[nid].wp = false

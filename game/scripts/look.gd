@@ -38,10 +38,10 @@ const MUMBAI := [
 		"ambient": 1.4, "exposure": 1.2, "saturation": 0.95, "glow": 0.7, "lamps": 1.0,
 	},
 	{ # 1: night, the lab's cyan and magenta neon
-		"sun_color": Color("8fb4ff"), "sun": 0.55, "sun_elev": 40.0, "sun_azim": 200.0,
-		"sky_top": Color("070a1c"), "sky_horizon": Color("2a1d4a"), "ground": Color("15131f"),
-		"fog": Color("2b2550"), "fog_near": 25.0, "fog_far": 110.0, "fog_amount": 0.8,
-		"ambient": 1.8, "exposure": 1.3, "saturation": 1.0, "glow": 0.9, "lamps": 1.3,
+		"sun_color": Color("9fbcff"), "sun": 0.85, "sun_elev": 42.0, "sun_azim": 200.0,
+		"sky_top": Color("0c1230"), "sky_horizon": Color("5a2f78"), "ground": Color("2a2440"),
+		"fog": Color("4a3a7a"), "fog_near": 30.0, "fog_far": 120.0, "fog_amount": 0.7,
+		"ambient": 2.6, "exposure": 1.45, "saturation": 1.08, "glow": 1.0, "lamps": 1.4,
 	},
 ]
 const PLACES := [CUBBON, MUMBAI]

@@ -102,14 +102,14 @@ plane("Ground_North", -80, 80, -80, 6.0, plaza, y=-0.03)
 plane("Ground_South", -80, 80, 24.0, 80, plaza, y=-0.03)
 road = city("Street_4Lane")
 for k in range(-13, 14):
-    S.add("Road", road, k * 6.0, ROAD_Z)
+    S.add("Road", road, k * 6.0, ROAD_Z, y=-0.15)  # the kit pieces stand 0.15 proud: sink them so the top is the ground (y 0)
 paving = city("Sidewalk_NoCurb_3m")  # paving slabs on the forecourt and the south pavement
 for i in range(-12, 12):
     x = i * 3.0 + 1.5
     for j in range(-11, 2):           # forecourt, z -31.5 .. 7.5 (under the road's own kerb)
-        S.add("Paving", paving, x, j * 3.0 + 1.5 - 0.0, y=0.0)
+        S.add("Paving", paving, x, j * 3.0 + 1.5 - 0.0, y=-0.15)
     for j in range(8, 15):            # south pavement, z 24 .. 45
-        S.add("Paving", paving, x, j * 3.0 + 1.5)
+        S.add("Paving", paving, x, j * 3.0 + 1.5, y=-0.15)
 
 # ------------------------------------------------------------------ station: platform, canopy, board, train, tracks
 def build_station(bm):
@@ -162,7 +162,7 @@ for k in range(4):
 big = city("Building_Large_2")
 mid = city("Building_Medium_2_001")
 small = city("Building_Small_1")
-for x in (-34.0, -8.0, 18.0, 44.0):
+for x in (-34.0, -8.0, 44.0):
     P.place(root, big if x in (-8.0, 44.0) else mid, f"Tower_{x:.0f}", x, -62.0)
 for side in (-1, 1):
     rot = math.radians(-90 if side > 0 else 90)
@@ -213,17 +213,93 @@ for x, z, rot in ((-6.0, 14.0, 0.3), (8.0, 21.0, -0.2), (-19.0, 8.5, 1.4)):
 for x, z in ((-4.5, 15.5), (-3.2, 16.8), (9.6, 20.0), (19.5, 15.0), (-17.0, 21.5)):
     S.add("Cone", cone, x, z)
 
-def build_stall(bm):  # a chai and vada pav cart: wooden counter, steel kettles, an orange canopy
+bulb = P.principled("MI_Bulb_Lamp_Glow", (1.0, 0.85, 0.55), rough=0.3, emission=(1.0, 0.75, 0.4), strength=1.0)
+canvas2 = P.principled("MI_Stall_Canvas_Blue", (0.08, 0.3, 0.75), rough=0.8, cull=False)
+canvas3 = P.principled("MI_Stall_Canvas_Green", (0.1, 0.55, 0.25), rough=0.8, cull=False)
+
+
+def build_stall(bm):  # a chai and vada pav cart: wooden counter, steel kettles, a canopy with a bulb under it
+    box(bm, G(0, 0, 2.02), (0.16, 0.16, 0.16), 3)
     box(bm, G(0, 0, 0.5), (2.2, 1.1, 1.0), 0)
     for dx in (-0.6, 0.0, 0.6):
         cyl(bm, G(dx, 0.1, 1.0), 0.16, 0.12, 0.3, 10, 1)
     for dx in (-1.0, 1.0):
         cyl(bm, G(dx, 0.45, 1.0), 0.03, 0.03, 1.3, 6, 1)
     cyl(bm, G(0, 0, 2.3), 1.7, 0.05, 0.55, 12, 2)
-stall = P.mesh_template("ChaiStall", build_stall, [wood, tin, canvas])
-for x, z, rot in ((-14.0, -10.0, 0.2), (17.0, -4.0, -0.4)):
-    P.place(root, stall, f"ChaiStall_{x:.0f}", x, z, rot=rot)
+stall = P.mesh_template("ChaiStall", build_stall, [wood, tin, canvas, bulb])
+stall_b = P.mesh_template("ChaiStallBlue", build_stall, [wood, tin, canvas2, bulb])
+stall_g = P.mesh_template("ChaiStallGreen", build_stall, [wood, tin, canvas3, bulb])
+for t, x, z, rot in ((stall, -14.0, -10.0, 0.2), (stall, 17.0, -4.0, -0.4),     # the evening market along both sides
+                     (stall_b, -25.5, -21.0, 1.57), (stall_g, -25.5, -15.0, 1.57), (stall, -25.5, -2.0, 1.57),
+                     (stall_g, 25.5, -19.0, -1.57), (stall_b, 25.5, -9.0, -1.57), (stall_g, 25.5, 1.0, -1.57)):
+    P.place(root, t, f"Stall_{x:.0f}_{z:.0f}", x, z, rot=rot)
     colliders["boxes"].append([x, z, 1.1, 0.55, rot])
+
+# ------------------------------------------------------------------ neon: the IT tower, shop signs, string lights
+glass = P.principled("MI_IT_Glass", (0.05, 0.09, 0.16), rough=0.12, metal=0.75)
+office = P.principled("MI_Office_Lamp_Glow", (0.75, 0.9, 1.0), rough=0.4, emission=(0.7, 0.88, 1.0), strength=1.0)
+neon_c = P.principled("MI_NeonCyan_Lamp_Glow", (0.2, 0.95, 1.0), rough=0.3, emission=(0.1, 0.9, 1.0), strength=1.0)
+neon_v = P.principled("MI_NeonViolet_Lamp_Glow", (0.6, 0.25, 1.0), rough=0.3, emission=(0.55, 0.2, 1.0), strength=1.0)
+neon_o = P.principled("MI_NeonOrange_Lamp_Glow", (1.0, 0.5, 0.1), rough=0.3, emission=(1.0, 0.45, 0.05), strength=1.0)
+neon_g = P.principled("MI_NeonGreen_Lamp_Glow", (0.3, 1.0, 0.4), rough=0.3, emission=(0.25, 1.0, 0.35), strength=1.0)
+
+
+def build_it(bm):  # the tech park tower the IT manager runs: dark glass, lit floors, cyan edges, a violet crown
+    box(bm, G(0, 0, 24.0), (16.0, 16.0, 48.0), 0)
+    for k in range(13):
+        y = 3.5 + k * 3.4
+        box(bm, G(0, 8.06, y), (15.2, 0.12, 0.8), 1)
+        box(bm, G(-8.06, 0, y), (0.12, 15.2, 0.8), 1)
+        box(bm, G(8.06, 0, y), (0.12, 15.2, 0.8), 1)
+    for sx in (-1, 1):
+        box(bm, G(sx * 8.1, 8.1, 24.0), (0.3, 0.3, 48.0), 2)
+    box(bm, G(0, 0, 48.7), (16.6, 16.6, 1.4), 3)
+    box(bm, G(0, 8.3, 1.9), (8.0, 0.3, 3.8), 1)
+it_tower = P.mesh_template("ITTower", build_it, [glass, office, neon_c, neon_v])
+P.place(root, it_tower, "ITTower", 20.0, -60.0)
+
+
+def sign(text, x, z, y, size, mat, rot=0.0):
+    cu = bpy.data.curves.new("Sign", "FONT")
+    cu.body = text
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.size = size
+    cu.extrude = 0.03
+    ob = bpy.data.objects.new("Sign", cu)
+    bpy.context.scene.collection.objects.link(ob)
+    mesh = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(ob, do_unlink=True)
+    mesh.materials.clear()
+    mesh.materials.append(mat)
+    mesh.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+    P.place(root, bpy.data.objects.new("Sign_" + text, mesh), "Sign_" + text.replace(" ", "_"), x, z, rot=rot, y=y)
+
+
+sign("DEADLINE DYNAMICS", 20.0, -51.6, 43.5, 1.55, neon_v)   # the IT company (made up)
+sign("CHAI 24x7", -31.6, -14.0, 5.2, 1.1, neon_o, rot=math.radians(90))
+sign("MOBILE REPAIR", -31.6, 2.0, 4.6, 0.9, neon_c, rot=math.radians(90))
+sign("VADA PAV", 31.6, -16.0, 5.2, 1.1, neon_g, rot=math.radians(-90))
+sign("CYBER CAFE", 31.6, 4.0, 4.6, 1.0, neon_v, rot=math.radians(-90))
+
+
+def build_neon(bm):  # vertical strips and shopfront glow on the side blocks, string lights over the market
+    cols = (0, 1, 2, 3)
+    for side in (-1, 1):
+        for i, z in enumerate((-26.0, -18.0, -8.0, 6.0, 12.0)):
+            box(bm, G(side * 31.75, z, 6.5), (0.2, 0.2, 5.0), cols[(i + (side > 0)) % 4])
+        for i, z in enumerate((-20.0, -6.0, 9.0)):
+            box(bm, G(side * 31.8, z, 3.0), (0.1, 7.5, 0.5), cols[(i + 2) % 4])
+        for zt in (-24.0, -12.0, 0.0):  # strings from the forecourt lamp to the market front
+            a = Vector((side * 20.0, -12.0, 5.6))
+            b = Vector((side * 31.4, zt, 7.0))
+            for k in range(1, 12):
+                f = k / 12.0
+                p = a.lerp(b, f)
+                p.z -= math.sin(f * math.pi) * 0.9
+                box(bm, G(p.x, p.y, p.z), (0.2, 0.2, 0.2), (k + int(zt)) % 4)
+neon = P.mesh_template("Neon", build_neon, [neon_o, neon_c, neon_g, neon_v])
+P.place(root, neon, "Neon", 0, 0)
 
 # ------------------------------------------------------------------ markers for the game
 P.marker(root, "SPAWN_Ash", -0.7, -3.0, facing=0)
