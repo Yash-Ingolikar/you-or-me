@@ -6,6 +6,7 @@ extends Node3D
 ## Right click (hold): Ash guards, Ana heals Ash. Ana: hold E beside Ash to revive. H tips, F1 quality, Esc quit.
 ## Build 5: aim guides on the ground, enemy wind-ups you can dodge, hit flashes and numbers, new HUD.
 ## Build 7: the whole Cubbon Park level: 3 stages, stray dog packs, the gardener brute mini-boss.
+## Build 8: powers on R and F from a meter, Ash's guard cocoon (3 s, then it breaks), healing effects.
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
@@ -19,7 +20,8 @@ const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death"]
 ## per kind: model scale, tint, health bar height (before scale), how many to keep ready
 const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
 	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1]]
-const LOOPED := ["Run", "Walk", "Idle"]  # the zombie kit clips come in without looping
+const LOOPED := ["Run", "Walk", "Idle"]
+const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines": "Spell_Simple_Shoot", "bloom": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
 const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
 const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
 const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot"}
@@ -56,7 +58,18 @@ var cool := 0.0
 var heal_on := false
 var guard_on := false
 var advancing := false
-var force_guard := false      # test hook for stills       # between stages: keep the heroes where they are
+var force_guard := false      # test hooks for stills
+var force_heal := false
+var power_cd := 0.0
+var punch := 0.0             # a quick camera push-in when a power fires
+var fx_mat: ShaderMaterial   # fx_ring.gdshader: heal range, bloom, vines, shock rings
+var zones: Array = []        # power effects on the ground: {node, t, dur, parts}
+var cocoon: MeshInstance3D
+var heal_plus: CPUParticles3D
+var tether: MeshInstance3D
+var tether_mat: StandardMaterial3D
+var plus_mat: StandardMaterial3D
+var heal_acc := 0.0       # between stages: keep the heroes where they are
 var revive_on := false
 var curse := -1.0
 var quality := "low"
@@ -179,6 +192,8 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"heal_on": combat.set_heal(i, true)
 		"heal_off": combat.set_heal(i, false)
 		"guard_on": combat.set_guard(i, true)
+		"power0": combat.power(i, 0, dir)
+		"power1": combat.power(i, 1, dir)
 		"guard_off": combat.set_guard(i, false)
 		"revive_on": combat.set_revive(i, true)
 		"revive_off": combat.set_revive(i, false)
@@ -223,6 +238,7 @@ func _process(delta: float) -> void:
 				_snap.rpc(snap)
 	_draw_stage(delta)
 	_draw_aim()
+	_draw_fx(delta)
 	_send_state(delta)
 	_camera(delta)
 	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
@@ -247,6 +263,7 @@ func _local_hero(delta: float) -> void:
 	var i := me()
 	var h: Node3D = heroes[i]
 	cool = maxf(0.0, cool - delta)
+	power_cd = maxf(0.0, power_cd - delta)
 	var typing := hud != null and hud.code_edit.has_focus()
 	var dir := Vector3.ZERO
 	var aim := Vector2.ZERO
@@ -264,6 +281,8 @@ func _local_hero(delta: float) -> void:
 		want_revive = ai.revive
 		if ai.drink:
 			_send_act("drink")
+		if ai.power >= 0 and power_cd <= 0.0:
+			_use_power(ai.power, ai.aim)
 	elif not typing:
 		if Input.is_key_pressed(KEY_W): dir.z -= 1
 		if Input.is_key_pressed(KEY_S): dir.z += 1
@@ -355,11 +374,15 @@ func _partner_hero(delta: float) -> void:
 		return
 	# solo: the computer plays the other hero
 	var ai := _ai(i)
-	combat.set_heal(i, ai.heal)
+	combat.set_heal(i, ai.heal or force_heal)
 	combat.set_guard(i, ai.guard)
 	combat.set_revive(i, ai.revive)
 	if ai.drink:
 		combat.drink(i)
+	if ai.power >= 0 and combat.heroes[i].meter >= Combat.POWERS[Combat.HERO_POWERS[i][ai.power]].cost:
+		anims[i].act(POWER_CLIPS[Combat.HERO_POWERS[i][ai.power]])
+		face_t[i] = 0.45
+		combat.power(i, ai.power, ai.aim)
 	var w: String = HERO_WEAPONS[i][0 if i == Combat.ANA else (0 if ai.close else 1)]
 	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0:
 		heroes[i].set_meta("cool", Combat.WEAPONS[w].cool)
@@ -388,7 +411,7 @@ func _ai(i: int) -> Dictionary:
 			best = d
 			target = v.pos
 	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
-		"heal": false, "guard": false, "revive": false, "drink": false}
+		"heal": false, "guard": false, "revive": false, "drink": false, "power": -1}
 	if i == Combat.ASH and i == me() and weapon_i != (0 if best < 2.3 else 1):
 		weapon_i = 0 if best < 2.3 else 1
 		_update_slots()
@@ -412,10 +435,39 @@ func _ai(i: int) -> Dictionary:
 	if i == Combat.ASH and snap.size() > 3 and float(snap[3]) < 55.0 and best < 3.0:
 		out.guard = true  # hurt and crowded: brace and let Ana heal
 		out.fire = false
+	# powers: Ash slams a crowd or volleys a far one; Ana blooms when hurt, traps a crowd
+	if _meter(i) >= 50.0:
+		var crowd := 0
+		for v in enemy_views.values():
+			if me_p.distance_to(v.pos) < 4.0:
+				crowd += 1
+		var hurt: bool = snap.size() > 4 and (float(snap[3]) < 90.0 or float(snap[4]) < 60.0)
+		if i == Combat.ASH:
+			out.power = 0 if crowd >= 3 else (1 if best > 4.0 and best < 11.0 else -1)
+		else:
+			out.power = 1 if hurt and me_p.distance_to(mate_p) < 3.0 else (0 if crowd >= 2 or best < 7.0 else -1)
 	if me_p.distance_to(goal) > keep:
 		var d2 := (goal - me_p).normalized()
 		out.move = Vector3(d2.x, 0, d2.y)
 	return out
+
+
+func _meter(i: int) -> float:
+	return float(snap[17 + i]) if snap.size() > 18 else 0.0
+
+
+## R / F: fire a power if the meter has enough (the host checks again).
+func _use_power(slot: int, aim: Vector2) -> void:
+	var i := me()
+	var key: String = Combat.HERO_POWERS[i][slot]
+	if power_cd > 0.0 or _down(i) or _meter(i) < Combat.POWERS[key].cost or heal_on or guard_on:
+		if _meter(i) < Combat.POWERS[key].cost and not autoplay:
+			_say("%s needs a half-full power meter" % Combat.POWERS[key].name, 1.2)
+		return
+	power_cd = 0.6
+	face_t[i] = 0.45
+	anims[i].act(POWER_CLIPS[key])
+	_send_act("power%d" % slot, aim)
 
 
 func _send_state(delta: float) -> void:
@@ -603,6 +655,36 @@ func _fx(ev: Array) -> void:
 			shake = maxf(shake, 0.3)
 		"boss":
 			_say("The gardener brute! Watch for his slam and his charge", 3.5)
+		"summon":
+			_say("The gardener whistles... his dogs come running!", 2.0)
+		"guard_break":
+			_puff(heroes[Combat.ASH].position + Vector3(0, 1.0, 0), Color(0.5, 0.8, 1.0), 40, 0.7)
+			_pop(heroes[Combat.ASH].position + Vector3(0, 2.3, 0), "Guard broken!", Color(0.6, 0.85, 1.0), 48)
+		"power":
+			var hi: int = ev[1]
+			var key: String = ev[2]
+			var at := Vector3(ev[3], 0, ev[4])
+			var r: float = ev[5]
+			_pop(heroes[hi].position + Vector3(0, 2.4, 0), Combat.POWERS[key].name + "!", COLORS[hi].lightened(0.35), 60)
+			punch = 1.0 if hi == me() else 0.5
+			if hi != me() or not autoplay:
+				anims[hi].act(POWER_CLIPS[key])
+			match key:
+				"slam":
+					_zone(3.0, at, r + 0.6, 0.5, Color(1.0, 0.82, 0.45, 1.0), Color.WHITE, true)
+					for k in 14:
+						var ang := TAU * k / 14.0
+						_puff(at + Vector3(cos(ang) * r * 0.6, 0.2, sin(ang) * r * 0.6), Color(0.6, 0.5, 0.38), 6, 0.6)
+					shake = maxf(shake, 0.4)
+				"volley":
+					_zone(3.0, at, r + 1.2, 0.9, Color(1, 1, 1, 0.8), Color.WHITE, false)
+				"vines":
+					_zone(2.0, at, r, float(ev[6]), Color(0.16, 0.5, 0.12, 0.95), Color(0.55, 1.0, 0.3, 1.0), false,
+						_ring_parts(meshes.bit, 30, r * 0.85, 0.9, Color(0.35, 1.3, 0.25)))
+					_puff(at + Vector3(0, 0.3, 0), Color(0.3, 0.7, 0.2), 30, 0.6)
+				"bloom":
+					_zone(1.0, at, r, float(ev[6]), Color(1.0, 0.45, 0.72, 0.9), Color(0.55, 1.0, 0.65, 1.0), false,
+						_ring_parts(_quad(0.24, plus_mat), 40, r * 0.8, 1.6, Color(0.6, 2.4, 1.0)))
 		"strike", "cancel":
 			var v: Dictionary = enemy_views.get(ev[1], {})
 			if not v.is_empty():
@@ -616,8 +698,14 @@ func _fx(ev: Array) -> void:
 				shake = maxf(shake, 0.35)
 		"hurt":
 			var hi: int = ev[1]
-			_flash(flash_mats[hi], Color(1, 0.1, 0.1, 0.6))
 			_number(heroes[hi].position + Vector3(0, 2.1, 0), int(ev[2]) if ev.size() > 2 else 0, Color(1, 0.3, 0.3))
+			if hi == Combat.ASH and cocoon.visible:  # the cocoon takes it: it flashes instead of Ash
+				var tw := create_tween()
+				tw.tween_method(func(v: float): cocoon.set_instance_shader_parameter("hit", v), 1.0, 0.0, 0.3)
+				if hi == me():
+					shake = maxf(shake, 0.08)
+				return
+			_flash(flash_mats[hi], Color(1, 0.1, 0.1, 0.6))
 			if hi == me():
 				shake = 0.18
 				hud.hurt()
@@ -675,9 +763,13 @@ func _text3d(text: String, size: int, color: Color) -> Label3D:
 
 ## A number that pops up and floats away: damage dealt (light) or taken (red).
 func _number(pos: Vector3, amount: int, color: Color) -> void:
-	if amount <= 0:
-		return
-	var l := _text3d(str(amount), 64, color)
+	if amount > 0:
+		_pop(pos, str(amount), color, 64)
+
+
+## Text that pops up and floats away (numbers, power names).
+func _pop(pos: Vector3, text: String, color: Color, size: int) -> void:
+	var l := _text3d(text, size, color)
 	add_child(l)
 	l.position = pos + Vector3(randf_range(-0.3, 0.3), 0, 0)
 	var tw := l.create_tween().set_parallel(true)
@@ -747,10 +839,38 @@ func _build_aim() -> void:
 	aim.ring = _marker(Color(1, 1, 1, 0.85), -1.0, 0.14)
 	var splash: float = Combat.WEAPONS.stones.splash
 	aim.ring.scale = Vector3(splash, 1, splash)
-	aim.heal = _marker(Color(0.35, 1.0, 0.55, 0.7), -1.0, 0.03)
+	fx_mat = ShaderMaterial.new()
+	fx_mat.shader = load("res://shaders/fx_ring.gdshader")
+	aim.heal = _fx_plane(0.0, Color(0.35, 1.0, 0.55, 0.85), Color(0.85, 1.0, 0.7, 1.0))  # Ana's heal range, animated
 	aim.heal.scale = Vector3(Combat.HEAL_RANGE, 1, Combat.HEAL_RANGE)
-	aim.guard = _marker(Color(0.45, 0.72, 1.0, 0.55), -1.0, 0.22)  # Ash braced
-	aim.guard.scale = Vector3(1.1, 1, 1.1)
+	plus_mat = StandardMaterial3D.new()
+	plus_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	plus_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	plus_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	plus_mat.vertex_color_use_as_albedo = true
+	plus_mat.albedo_texture = load("res://assets/ui/plus.svg")
+	heal_plus = _ring_parts(_quad(0.2, plus_mat), 26, 0.55, 1.4, Color(0.55, 2.4, 1.0))  # + signs rising off Ash
+	add_child(heal_plus)
+	tether_mat = StandardMaterial3D.new()
+	tether_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	tether_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tether_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	tether_mat.vertex_color_use_as_albedo = true
+	tether_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	tether = MeshInstance3D.new()
+	tether.mesh = ImmediateMesh.new()
+	tether.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tether)
+	cocoon = MeshInstance3D.new()  # Ash's guard
+	var sph := SphereMesh.new()
+	sph.radius = 0.78
+	sph.height = 1.95
+	cocoon.mesh = sph
+	cocoon.material_override = ShaderMaterial.new()
+	cocoon.material_override.shader = load("res://shaders/cocoon.gdshader")
+	cocoon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cocoon.visible = false
+	add_child(cocoon)
 	aim.pull = _marker(Color(0.45, 0.72, 1.0, 0.35), -1.0, 0.012)  # how far his guard pulls enemies
 	aim.pull.scale = Vector3(Combat.GUARD_PULL, 1, Combat.GUARD_PULL)
 	aim.revive = _marker(Color(1.0, 0.82, 0.4, 0.8), -1.0, 0.0)
@@ -759,7 +879,7 @@ func _build_aim() -> void:
 	line.mesh = ImmediateMesh.new()
 	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	aim.line = line
-	for k in ["cone", "ring", "heal", "revive", "line", "guard", "pull"]:
+	for k in ["cone", "ring", "heal", "revive", "line", "pull"]:
 		add_child(aim[k])
 		aim[k].visible = false
 
@@ -800,15 +920,20 @@ func _draw_aim() -> void:
 			var d: float = lerpf(0.6, Combat.WEAPONS.cards.range, k)
 			pts.append(Vector3(hp.x + dir.x * d, 0.07, hp.y + dir.y * d))
 		_ribbon(im, pts, dir, 0.06, 0.7)
-	aim.heal.visible = i == Combat.ANA and heal_on and alive
+	var healing: bool = snap.size() > 16 and bool(snap[16])
+	aim.heal.visible = (i == Combat.ANA and heal_on and alive) or healing
 	if aim.heal.visible:
-		aim.heal.position = h.position + Vector3(0, 0.05, 0)
+		aim.heal.position = heroes[Combat.ANA].position + Vector3(0, 0.05, 0)
 	var guarding: bool = snap.size() > 15 and bool(snap[15]) and not _down(Combat.ASH) and snap[0] == "fight"
-	aim.guard.visible = guarding
 	aim.pull.visible = guarding
+	if guarding and not cocoon.visible:
+		cocoon.scale = Vector3.ONE * 0.4  # grows round him
+	cocoon.visible = guarding
 	if guarding:
-		aim.guard.position = heroes[Combat.ASH].position + Vector3(0, 0.07, 0)
-		aim.pull.position = aim.guard.position
+		aim.pull.position = heroes[Combat.ASH].position + Vector3(0, 0.07, 0)
+		cocoon.position = heroes[Combat.ASH].position + Vector3(0, 0.9, 0)
+		cocoon.scale = cocoon.scale.lerp(Vector3.ONE, minf(1.0, get_process_delta_time() * 14.0))
+		cocoon.set_instance_shader_parameter("energy", float(snap[19]) if snap.size() > 19 else 1.0)
 	if guarding and i == Combat.ASH:  # no attacks while guarding, so no attack guides
 		aim.cone.visible = false
 		aim.ring.visible = false
@@ -817,6 +942,120 @@ func _draw_aim() -> void:
 	if aim.revive.visible:
 		aim.revive.position = heroes[Combat.ASH].position + Vector3(0, 0.05, 0)
 		aim.revive.set_instance_shader_parameter("fill", maxf(0.02, float(snap[7])))
+
+
+## Healing (link, rising + signs, numbers) and the power zones on the ground.
+func _draw_fx(delta: float) -> void:
+	var healing: bool = snap.size() > 16 and bool(snap[16])
+	var ash: Vector3 = heroes[Combat.ASH].position
+	var ana: Vector3 = heroes[Combat.ANA].position
+	heal_plus.position = ash
+	heal_plus.emitting = healing
+	var im: ImmediateMesh = tether.mesh
+	im.clear_surfaces()
+	if healing:  # a glowing green link from Ana's hands to Ash
+		var t := Time.get_ticks_msec() / 1000.0
+		var a := ana + Vector3(0, 1.15, 0)
+		var b := ash + Vector3(0, 1.0, 0)
+		var flat := Vector3(b.x - a.x, 0, b.z - a.z)
+		var side := Vector3(-flat.z, 0, flat.x).normalized()
+		for pass_i in 2:
+			var w := 0.2 if pass_i == 0 else 0.06
+			var c := Color(0.2, 1.4, 0.5, 0.35) if pass_i == 0 else Color(0.5, 2.6, 0.9, 1.0)
+			im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, tether_mat)
+			for k in 25:
+				var f := k / 24.0
+				var p := a.lerp(b, f) + Vector3(0, sin(f * PI) * 0.45, 0) + side * sin(f * 14.0 - t * 9.0) * 0.06 * sin(f * PI)
+				var cc := Color(c, c.a * minf(1.0, sin(f * PI) * 3.0))
+				im.surface_set_color(cc)
+				im.surface_add_vertex(p - side * w + Vector3(0, w * 0.5, 0))
+				im.surface_set_color(cc)
+				im.surface_add_vertex(p + side * w - Vector3(0, w * 0.5, 0))
+			im.surface_end()
+		heal_acc += Combat.HEAL_RATE * delta
+		if heal_acc >= Combat.HEAL_RATE:
+			heal_acc = 0.0
+			_pop(ash + Vector3(0, 2.0, 0), "+%d" % int(Combat.HEAL_RATE), Color(0.45, 1.0, 0.55), 56)
+	else:
+		heal_acc = 0.0
+	punch = maxf(0.0, punch - delta * 2.0)
+	for z in zones.duplicate():
+		z.t += delta
+		var k: float = z.t / z.dur
+		var life: float
+		if z.grow:  # a shock ring racing outwards
+			var sc: float = lerpf(0.3, z.r, ease(minf(1.0, k), 0.35))
+			z.node.scale = Vector3(sc, 1, sc)
+			life = 1.0 - k
+		else:
+			life = minf(1.0, minf(z.t * 4.0, (z.dur - z.t) * 2.0))
+		z.node.set_instance_shader_parameter("life", life)
+		if z.parts and z.t > z.dur - 1.2:
+			z.parts.emitting = false
+		if z.t >= z.dur:
+			z.node.queue_free()
+			if z.parts:
+				z.parts.queue_free()
+			zones.erase(z)
+
+
+func _fx_plane(style: float, c1: Color, c2: Color) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.mesh = unit_plane
+	m.material_override = fx_mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.set_instance_shader_parameter("style", style)
+	m.set_instance_shader_parameter("color", c1)
+	m.set_instance_shader_parameter("color2", c2)
+	m.set_instance_shader_parameter("life", 1.0)
+	return m
+
+
+func _quad(size: float, mat: Material) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.material = mat
+	return q
+
+
+## Particles rising from a ring on the ground (glowing colour, fading in and out).
+func _ring_parts(mesh: Mesh, amount: int, ring: float, height: float, c: Color) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.mesh = mesh
+	p.amount = amount
+	p.lifetime = 1.3
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	p.emission_ring_axis = Vector3.UP
+	p.emission_ring_radius = ring
+	p.emission_ring_inner_radius = ring * 0.3
+	p.emission_ring_height = 0.1
+	p.direction = Vector3.UP
+	p.spread = 10.0
+	p.gravity = Vector3(0, height * 0.5, 0)
+	p.initial_velocity_min = height * 0.3
+	p.initial_velocity_max = height * 0.7
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	var g := Gradient.new()
+	g.set_color(0, Color(c, 0.0))
+	g.set_color(1, Color(c, 0.0))
+	g.add_point(0.2, Color(c, 1.0))
+	g.add_point(0.75, Color(c, 0.8))
+	p.color_ramp = g
+	p.emitting = false
+	return p
+
+
+func _zone(style: float, at: Vector3, r: float, dur: float, c1: Color, c2: Color, grow: bool, parts: CPUParticles3D = null) -> void:
+	var m := _fx_plane(style, c1, c2)
+	add_child(m)
+	m.position = at + Vector3(0, 0.08, 0)
+	m.scale = Vector3(r, 1, r)
+	if parts:
+		add_child(parts)
+		parts.position = at
+		parts.emitting = true
+	zones.append({"node": m, "t": 0.0, "dur": dur, "r": r, "grow": grow, "parts": parts})
 
 
 ## A flat strip through the points, fading out towards the end.
@@ -859,7 +1098,7 @@ func _camera(delta: float) -> void:
 	var a: Vector3 = heroes[0].position
 	var b: Vector3 = heroes[1].position
 	var target := (a + b) * 0.5
-	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45)
+	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45) * (1.0 - 0.14 * ease(punch, 0.6))
 	var want := target + Vector3(0, 10.5, 9.5) * zoom
 	cam.position = cam.position.lerp(want, minf(1.0, 6.0 * delta)) if cam.position != Vector3.ZERO else want
 	shake = maxf(0.0, shake - delta)
@@ -908,6 +1147,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not is_client() and combat.state == "clear":
 				combat.reset()
 		KEY_H: hud.toggle_tips()
+		KEY_R: _use_power(0, aim_vec)
+		KEY_F: _use_power(1, aim_vec)
 		KEY_F1: set_quality("high" if quality == "low" else "low")
 		KEY_F2:
 			curse = fmod(curse + 0.5, 1.5)
@@ -1178,6 +1419,16 @@ func _shoot(path: String) -> void:
 	if "--shot-guard" in args:
 		force_guard = true
 		await get_tree().create_timer(0.6).timeout
+	if "--shot-fx" in args:  # healing link, a bloom and a vine trap, all at once, for a picture
+		autoplay = false
+		combat.heroes[Combat.ASH].hp = 80.0
+		heroes[Combat.ANA].position = heroes[Combat.ASH].position + Vector3(2.6, 0, 1.4)
+		combat.set_hero_pos(Combat.ANA, _flat(heroes[Combat.ANA].position))
+		combat.heroes[Combat.ANA].meter = 100.0
+		combat.power(Combat.ANA, 1, Vector2.ZERO)
+		combat.power(Combat.ANA, 0, Vector2(-4.5, -3.5))
+		force_heal = true
+		await get_tree().create_timer(1.2).timeout
 	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
 		for id in enemy_views:
 			var v: Dictionary = enemy_views[id]

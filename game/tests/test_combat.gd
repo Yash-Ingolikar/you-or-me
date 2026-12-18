@@ -83,7 +83,7 @@ func _init() -> void:
 	print("  level: state=%s stage=%d waves=%d kills=%d/%d fails=%d hp=%.0f/%.0f potions=%d drops=%d" % [
 		c.state, c.stage + 1, waves_seen, kills_total, total, fails, c.heroes[0].hp, c.heroes[1].hp, c.potions, drops])
 	check(c.state == "clear" and stages_cleared == Combat.STAGES.size() - 1, "bots that dodge clear all 3 stages, brute included")
-	check(fails > 0 or (waves_seen == wave_count and kills_total == total), "every wave spawns and every enemy can be killed")
+	check(fails > 0 or (waves_seen == wave_count and kills_total >= total), "every wave spawns and every enemy can be killed (brute's dogs extra)")
 	check(fails > 0 or (drops >= wave_count and drops <= wave_count + 2), "one potion per wave (%d dropped)" % drops)
 	check(far_hits == 0, "heroes only take damage from an enemy in reach (%d far hits)" % far_hits)
 
@@ -92,7 +92,12 @@ func _init() -> void:
 	c.timer = 99.0
 	c.wave_live = true
 	var bp: Vector2 = c.heroes[0].pos + Vector2(0, -2.0)
-	c.enemies[70] = {"kind": Combat.BRUTE, "pos": bp, "hp": 900.0, "cool": 0.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": false, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 99.0}
+	var bid := c.spawn(Combat.BRUTE, bp)
+	c.enemies[70] = c.enemies[bid]
+	c.enemies.erase(bid)
+	c.enemies[70].cool = 0.0
+	c.enemies[70].charge_cool = 99.0
+	c.enemies[70].summon_t = 99.0
 	c.set_hero_pos(1, c.heroes[0].pos + Vector2(1.0, -3.5))
 	c.step(0.05)
 	check(c.enemies[70].wind > 0.0 and c.enemies[70].move == "slam", "the brute winds up a slam")
@@ -105,7 +110,7 @@ func _init() -> void:
 	c.timer = 99.0
 	c.set_guard(0, true)
 	c._hurt(0, 20.0)
-	check(is_equal_approx(c.heroes[0].hp, Combat.HERO_HP[0] - 6.0), "guarding Ash takes 30% damage")
+	check(is_equal_approx(c.heroes[0].hp, Combat.HERO_HP[0] - 20.0 * Combat.GUARD_TAKEN), "guarding Ash takes half damage")
 	c.act(0, "stick", Vector2(0, -1))
 	check(c.heroes[0].cool == 0.0, "no attacking while guarding")
 	c.set_guard(1, true)
@@ -113,6 +118,88 @@ func _init() -> void:
 	c.set_heal(1, true)
 	c.act(1, "cards", Vector2(0, -1))
 	check(c.shots.is_empty(), "no attacking while Ana heals")
+
+	# 1d. the guard runs out: 3 s, then it breaks and must refill before Ash can guard again
+	c = fresh()
+	c.timer = 99.0
+	c.set_guard(0, true)
+	for f in 56:
+		c.step(0.05)
+	check(c.heroes[0].guard and c.heroes[0].guard_e < 0.1, "the guard lasts about 3 s")
+	for f in 8:
+		c.step(0.05)
+	check(not c.heroes[0].guard and c.heroes[0].guard_lock, "then it breaks")
+	check(c.events.any(func(ev): return ev[0] == "guard_break"), "a guard_break event tells both screens")
+	for f in 60:
+		c.step(0.05)
+	check(not c.heroes[0].guard, "still held, but no guard until it has refilled")
+	for f in 50:
+		c.step(0.05)
+	check(c.heroes[0].guard, "after the refill it comes back on its own while held")
+
+	# 1e. the brute whistles up stray dogs, and ignores the guard's pull
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var b2 := c.spawn(Combat.BRUTE, c.heroes[1].pos + Vector2(0, -6.0))
+	c.enemies[b2].wp = false
+	c.enemies[b2].summon_t = 0.1
+	c.enemies[b2].charge_cool = 99.0
+	c.step(0.05)
+	c.step(0.05)
+	var dogs := c.enemies.values().filter(func(e): return e.kind == Combat.DOG).size()
+	check(dogs == 2, "the brute calls 2 dogs (%d)" % dogs)
+	c.set_hero_pos(0, c.enemies[b2].pos + Vector2(0, 3.0))
+	c.set_hero_pos(1, c.enemies[b2].pos + Vector2(0, 2.0))
+	c.set_guard(0, true)
+	check(c._target(c.enemies[b2]) == 1, "a guarding Ash does not pull the brute off Ana")
+
+	# 1f. powers: the meter fills from hits (not from powers); each power costs 50
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var near := []
+	for k in 4:
+		var id := c.spawn(Combat.JOGGER, c.heroes[0].pos + Vector2.from_angle(k * PI / 2.0) * 2.5)
+		c.enemies[id].wp = false
+		near.append(id)
+	c.events.clear()
+	c.power(0, 0, Vector2(0, -1))
+	check(c.events.is_empty(), "no power without meter")
+	c.act(0, "stick", c.enemies[near[0]].pos - c.heroes[0].pos)
+	check(c.heroes[0].meter > 0.0, "a stick hit fills Ash's meter (%.2f)" % c.heroes[0].meter)
+	c.heroes[0].meter = 60.0
+	c.events.clear()
+	c.power(0, 0, Vector2(0, -1))
+	check(is_equal_approx(c.heroes[0].meter, 10.0), "the ground slam costs 50 and fills nothing")
+	var stunned := 0
+	for id in near:
+		if not c.enemies.has(id) or c.enemies[id].stun > 1.0:  # knocked down (or finished off)
+			stunned += 1
+	check(stunned == 4, "the ground slam knocks down everyone near (%d/4)" % stunned)
+	c.heroes[0].meter = 50.0
+	c.shots.clear()
+	c.power(0, 1, Vector2(0, -8))
+	check(c.shots.size() == Combat.POWERS.volley.stones, "stone volley throws %d stones" % c.shots.size())
+	# vine trap roots; healing bloom heals both
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var j := c.spawn(Combat.JOGGER, c.heroes[1].pos + Vector2(0, -8.0))
+	c.enemies[j].wp = false
+	var start: Vector2 = c.enemies[j].pos
+	c.heroes[1].meter = 100.0
+	c.power(1, 0, start - c.heroes[1].pos)
+	for f in 30:
+		c.step(0.05)
+	check(c.enemies[j].pos.distance_to(start) < 0.3, "the vine trap roots an enemy")
+	c.heroes[0].hp = 50.0
+	c.heroes[1].hp = 50.0
+	c.set_hero_pos(0, c.heroes[1].pos + Vector2(1, 0))
+	c.power(1, 1, Vector2.ZERO)
+	for f in 20:
+		c.step(0.05)
+	check(c.heroes[0].hp > 55.0 and c.heroes[1].hp > 55.0, "the healing bloom heals both heroes inside it")
 
 	# 1b. no friendly fire: Ana's cards and Ash's stick and stones never hurt a hero
 	c = fresh()
@@ -169,7 +256,7 @@ func _init() -> void:
 
 	# 5. weapons belong to their hero, and the colliders push out
 	c = fresh()
-	c.enemies[99] = {"kind": 0, "pos": c.heroes[1].pos + Vector2(0, -1.5), "hp": 60.0, "cool": 1.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false}
+	c.enemies[99] = {"kind": 0, "pos": c.heroes[1].pos + Vector2(0, -1.5), "hp": 60.0, "cool": 1.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false, "root": 0.0, "summon_t": 99.0}
 	c.act(1, "stick", Vector2(0, -1))
 	check(c.enemies[99].hp == 60.0, "Ana cannot swing Ash's stick")
 	var p := Combat.resolve(Vector2(0.5, 0.2), 0.4, [], [[0, 0, 1.7, 1.1, 0]], 30.0)
@@ -180,7 +267,7 @@ func _init() -> void:
 	for case in ["stay", "dodge", "stagger"]:
 		c = fresh()
 		var hp0: float = c.heroes[0].hp
-		c.enemies[50] = {"kind": 0, "pos": c.heroes[0].pos + Vector2(0, -1.2), "hp": 600.0, "cool": 0.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false}
+		c.enemies[50] = {"kind": 0, "pos": c.heroes[0].pos + Vector2(0, -1.2), "hp": 600.0, "cool": 0.0, "rot": 0.0, "anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false, "root": 0.0, "summon_t": 99.0}
 		c.timer = 99.0
 		c.step(0.05)
 		check(c.enemies[50].wind > 0.0 and c.heroes[0].hp == hp0, "%s: the jogger winds up before hitting" % case)
@@ -200,7 +287,7 @@ func _init() -> void:
 	c.timer = 99.0
 	var at: Vector2 = c.heroes[0].pos + Vector2(0, -6)
 	for n in 3:
-		c.enemies[60 + n] = {"kind": 1, "pos": at + Vector2(n * 0.6 - 0.6, 0), "hp": 35.0, "cool": 9.0, "rot": 0.0, "anim": 0, "stun": 5.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false}
+		c.enemies[60 + n] = {"kind": 1, "pos": at + Vector2(n * 0.6 - 0.6, 0), "hp": 35.0, "cool": 9.0, "rot": 0.0, "anim": 0, "stun": 5.0, "wind": 0.0, "wdir": Vector2.ZERO, "side": 0.0, "side_dir": Vector2.ZERO, "wp": false, "waypoint": Vector2.ZERO, "move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 9.0, "carrier": false, "root": 0.0, "summon_t": 99.0}
 	c.act(0, "stones", at - c.heroes[0].pos)
 	for f in 3:
 		c.step(0.05)

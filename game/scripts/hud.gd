@@ -8,7 +8,9 @@ signal join_pressed(code: String)
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
-	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg"}
+	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg",
+	"slam": "res://assets/ui/slam.svg", "volley": "res://assets/ui/volley.svg",
+	"vines": "res://assets/ui/vines.svg", "bloom": "res://assets/ui/bloom.svg"}
 ## right-click ability per hero: icon, name, slot colour
 const ABILITY := [["guard", "Guard", Color(0.45, 0.72, 1.0)], ["heal", "Heal Ash", Color(0.4, 1.0, 0.6)]]
 const PANEL := Color(0.07, 0.08, 0.11, 0.72)
@@ -28,6 +30,10 @@ var boss_ghost_v := 1.0
 var ability := {}            # the right-click slot: {root, frame, img, count, label}
 var ability_held := false
 var potion := {}
+var powers: Array = []       # the R and F tiles
+var meter_bar: ProgressBar
+var meter_word: Label
+var guard_bar: ProgressBar
 var tips: PanelContainer
 var tips_box: VBoxContainer
 var tips_word: Label
@@ -101,16 +107,45 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	banner.anchor_bottom = 0.3
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner.add_theme_constant_override("outline_size", 10)
-	# weapon, ability and potion slots, bottom centre
+	# power meter above the weapon, ability, power and potion slots, bottom centre
+	var bottom := VBoxContainer.new()
+	root.add_child(bottom)
+	bottom.anchor_left = 0.5
+	bottom.anchor_right = 0.5
+	bottom.anchor_top = 1.0
+	bottom.anchor_bottom = 1.0
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.offset_bottom = -14.0
+	bottom.add_theme_constant_override("separation", 22)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mrow := HBoxContainer.new()
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override("separation", 10)
+	mrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_child(mrow)
+	meter_word = _label(mrow, 12, GOLD)
+	meter_word.custom_minimum_size = Vector2(96, 0)
+	meter_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var mstack := Control.new()
+	mstack.custom_minimum_size = Vector2(320, 10)
+	mstack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mstack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mrow.add_child(mstack)
+	meter_bar = _bar(Color(1.0, 0.76, 0.28), Color(0, 0, 0, 0.6))
+	meter_bar.custom_minimum_size = Vector2(320, 10)
+	mstack.add_child(meter_bar)
+	var tick := ColorRect.new()  # half full = one power
+	tick.color = Color(1, 1, 1, 0.55)
+	tick.position = Vector2(159, -2)
+	tick.size = Vector2(2, 14)
+	tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mstack.add_child(tick)
+	var spacer := Control.new()
+	spacer.custom_minimum_size = Vector2(96, 0)
+	mrow.add_child(spacer)
 	slots_box = HBoxContainer.new()
-	root.add_child(slots_box)
-	slots_box.anchor_left = 0.5
-	slots_box.anchor_right = 0.5
-	slots_box.anchor_top = 1.0
-	slots_box.anchor_bottom = 1.0
-	slots_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	slots_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	slots_box.offset_bottom = -14.0
+	bottom.add_child(slots_box)
 	slots_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	slots_box.add_theme_constant_override("separation", 14)
 	slots_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -347,19 +382,38 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> vo
 	for j in weapons.size():
 		var s := _slot(ICONS[weapons[j]], str(j + 1), labels[weapons[j]], j == active, colors[hero])
 		slots_box.add_child(s.root)
+	_divider()
+	var ab: Array = ABILITY[hero]
+	ability = _slot(ICONS[ab[0]], "RMB", ab[1] + " (hold)", false, ab[2])
+	ability_held = false
+	slots_box.add_child(ability.root)
+	guard_bar = null
+	if hero == 0:  # the guard's energy, under its icon
+		guard_bar = _bar(Color(0.45, 0.72, 1.0), Color(0, 0, 0, 0.65))
+		guard_bar.custom_minimum_size = Vector2(46, 5)
+		ability.holder.add_child(guard_bar)
+		guard_bar.position = Vector2(4, 50)
+	powers.clear()
+	for j in 2:
+		var key: String = Combat.HERO_POWERS[hero][j]
+		var p := _slot(ICONS[key], "RF"[j], Combat.POWERS[key].name, false, GOLD)
+		p["ready"] = false
+		p.img.modulate.a = 0.35
+		slots_box.add_child(p.root)
+		powers.append(p)
+	_divider()
+	potion = _slot(ICONS.potion, "Q" if hero == 1 else "", "Potion" if hero == 1 else "Potions (Ana)", false, GOLD)
+	slots_box.add_child(potion.root)
+	_tips(hero)
+
+
+func _divider() -> void:
 	var line := ColorRect.new()
 	line.color = Color(1, 1, 1, 0.16)
 	line.custom_minimum_size = Vector2(2, 52)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slots_box.add_child(line)
-	var ab: Array = ABILITY[hero]
-	ability = _slot(ICONS[ab[0]], "RMB", ab[1] + " (hold)", false, ab[2])
-	ability_held = false
-	slots_box.add_child(ability.root)
-	potion = _slot(ICONS.potion, "Q" if hero == 1 else "", "Potion" if hero == 1 else "Potions (Ana)", false, GOLD)
-	slots_box.add_child(potion.root)
-	_tips(hero)
 
 
 ## A slot: a rounded tile with the icon, its key on a keycap in the corner, and a small name below.
@@ -400,7 +454,7 @@ func _slot(icon: String, key: String, title: String, on: bool, accent: Color) ->
 	var l := _label(v, 12, TEXT if on else DIM)
 	l.text = title
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return {"root": v, "frame": frame, "img": img, "count": count, "label": l, "accent": accent}
+	return {"root": v, "frame": frame, "img": img, "count": count, "label": l, "accent": accent, "holder": holder}
 
 
 func _slot_box(on: bool, accent: Color) -> StyleBoxFlat:
@@ -444,13 +498,18 @@ func _tips(hero: int) -> void:
 	var rows := [[["W", "A", "S", "D"], "Move"], [["Mouse"], "Aim"], [["LMB"], "Attack with the chosen weapon"]]
 	if hero == 0:
 		rows += [[["1", "2", "Wheel"], "Switch weapon (stick: cone in front, stones: the circle)"],
-			[["RMB"], "Hold to guard: 30% damage, pulls enemies off Ana"],
+			[["RMB"], "Hold to guard (3 s): half damage, pulls enemies off Ana"],
+			[["R"], "Ground slam: knocks down everyone near you"],
+			[["F"], "Stone volley: 7 stones rain on where you aim"],
 			[[], "Only Ana drinks potions; they heal you both"]]
 	else:
 		rows += [[["RMB"], "Hold near Ash to heal him (green circle)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
-			[["E"], "Hold beside Ash to revive him when he is down"]]
-	rows += [[[], "Left and right click don't work together"],
+			[["E"], "Hold beside Ash to revive him when he is down"],
+			[["R"], "Vine trap: roots enemies where you aim"],
+			[["F"], "Healing bloom: a flower circle that heals you both"]]
+	rows += [[[], "Hits, combos and kills fill the power meter; a power costs half"],
+		[[], "Left and right click don't work together"],
 		[[], "Bottle over an enemy: it drops a potion for either of you"],
 		[[], "Red marks on the ground: an attack is coming. Step out!"],
 		[[], "If Ana falls, the stage restarts"],
@@ -540,6 +599,18 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 	var waves: int = int(snap[14]) if snap.size() > 14 else 1
 	stage_label.text = "STAGE %d / %d  ·  %s" % [st + 1, Combat.STAGES.size(), String(Combat.STAGES[st].name).to_upper()]
 	wave_label.text = "Wave %d / %d  ·  %d defeated" % [clampi(int(snap[1]) + 1, 1, waves), waves, int(snap[10])]
+	var m: float = float(snap[17 + me]) if snap.size() > 18 else 0.0
+	meter_bar.value = m / Combat.METER_MAX
+	meter_word.text = "POWER  READY" if m >= 50.0 else "POWER"
+	for p in powers:
+		var ready := m >= 50.0
+		if ready != p.ready:
+			p.ready = ready
+			p.frame.add_theme_stylebox_override("panel", _slot_box(ready, p.accent))
+			p.img.modulate.a = 1.0 if ready else 0.35
+	if guard_bar and snap.size() > 20:
+		guard_bar.value = float(snap[19])
+		guard_bar.modulate = Color(1, 0.45, 0.4) if bool(snap[20]) else Color.WHITE
 	if not potion.is_empty():
 		var n := int(snap[2])
 		potion.count.text = "x%d" % n
