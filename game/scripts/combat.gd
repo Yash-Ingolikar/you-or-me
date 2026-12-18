@@ -10,6 +10,8 @@ const JOGGER := 0
 const THIEF := 1
 const DOG := 2
 const BRUTE := 3
+const COMMUTER := 4   # Mumbai: zombie office workers pouring out of the station
+const DRONE := 5      # Mumbai: the lab's security drones; hover, then fire a bolt down a marked lane
 const KIND_NAMES := ["jogger", "thief", "dog", "brute"]
 ## windup: seconds an enemy telegraphs before its hit lands; step out of the red marker to dodge.
 const KINDS := [
@@ -21,7 +23,11 @@ const KINDS := [
 	{"hp": 1500.0, "speed": 2.6, "dmg": 34.0, "reach": 2.6, "cool": 1.3, "radius": 0.9, "windup": 1.0, "boss": true,
 		"charge_windup": 0.85, "charge_speed": 15.0, "charge_len": 11.0, "charge_dmg": 30.0, "charge_cool": 4.5,
 		"summon_cool": 14.0},
+	{"hp": 50.0, "speed": 2.4, "dmg": 10.0, "reach": 1.3, "cool": 1.3, "radius": 0.4, "windup": 0.75},  # zombie commuter (crowds)
+	{"hp": 40.0, "speed": 3.6, "dmg": 9.0, "reach": 0.0, "cool": 2.4, "radius": 0.45, "windup": 0.8,     # security drone
+		"ranged": true, "range": 12.0, "keep": 8.0},
 ]
+const BOLT_SPEED := 14.0     # a drone's bolt flies straight down the lane it marked
 const CHARGE_COS := 0.985    # the charge lane drawn as a thin wedge
 const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
 ## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
@@ -39,6 +45,11 @@ const STAGES := [
 	{"name": "Stray dogs", "waves": [[3, 2, 4, 0], [4, 3, 8, 0], [5, 4, 12, 0]]},
 	{"name": "The glasshouse gardener", "waves": [[5, 3, 4, 0], [3, 0, 4, 1]]},
 ]
+## waves: how many of each kind, in KINDS order (jogger, thief, dog, brute, commuter, drone)
+const MUMBAI_STAGES := [
+	{"name": "Rush hour at Andheri station", "waves": [[0, 0, 0, 0, 8, 0], [0, 0, 0, 0, 10, 2], [0, 0, 0, 0, 12, 4]]},
+]
+const LEVELS := [{"name": "Cubbon Park", "stages": STAGES}, {"name": "Mumbai", "stages": MUMBAI_STAGES}]
 const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
 const WAVE_GAP := 4.0
 const SPAWN_GAP := 0.6
@@ -91,7 +102,10 @@ var shots: Array = []        # {id, hero, weapon, pos, dir, left}
 var zones: Array = []        # vine traps and healing blooms on the ground: {kind, pos, r, t, by}
 var pickups := {}            # id -> Vector2
 var potions := 1
+var level := 0
+var stages: Array = STAGES    # the current level's stages
 var stage := 0
+var bolts: Array = []         # drone bolts in flight: {pos, dir, left, dmg}
 var stage_potions := 1       # the bag as the stage began (a failed stage restarts with it)
 var wave := -1
 var to_spawn: Array = []     # kinds still to come in this wave
@@ -142,6 +156,7 @@ func start_campfire() -> void:
 	state = "campfire"
 	enemies.clear()
 	shots.clear()
+	bolts.clear()
 	zones.clear()
 	pickups.clear()
 	for h in heroes:
@@ -177,14 +192,14 @@ func _campfire(dt: float) -> void:
 func dev(cmd: String) -> void:
 	match cmd:
 		"stage1", "stage2", "stage3":
-			stage = clampi(int(cmd.right(1)) - 1, 0, STAGES.size() - 1)
+			stage = clampi(int(cmd.right(1)) - 1, 0, stages.size() - 1)
 			bond_used = [false, false]
 			revives_left = REVIVES_PER_GAME
 			start_stage(true)
 		"boss":  # the last stage, straight to its boss wave
-			stage = STAGES.size() - 1
+			stage = stages.size() - 1
 			start_stage(true)
-			wave = STAGES[stage].waves.size() - 2
+			wave = stages[stage].waves.size() - 2
 			timer = 1.0
 		"camp":
 			start_campfire()
@@ -233,6 +248,7 @@ func start_stage(fresh_heroes: bool) -> void:
 				"rage_t": 0.0, "shell": false, "shell_t": -1.0})
 	enemies.clear()
 	shots.clear()
+	bolts.clear()
 	zones.clear()
 	pickups.clear()
 	potions = stage_potions
@@ -244,7 +260,7 @@ func start_stage(fresh_heroes: bool) -> void:
 		kills = 0
 		contribution = [0.0, 0.0]
 	state = "fight"
-	events.append(["reset", stage, STAGES[stage].name])
+	events.append(["reset", stage, stages[stage].name])
 
 
 # ---------------------------------------------------------------- inputs from the two players
@@ -473,6 +489,7 @@ func step(dt: float) -> void:
 	_waves(dt)
 	_move_enemies(dt)
 	_move_shots(dt)
+	_move_bolts(dt)
 	_support(dt)
 	_zones(dt)
 	_pickups()
@@ -483,22 +500,22 @@ func step(dt: float) -> void:
 
 
 func _waves(dt: float) -> void:
-	var waves: Array = STAGES[stage].waves
+	var waves: Array = stages[stage].waves
 	timer -= dt
 	if to_spawn.is_empty() and enemies.is_empty():
 		if wave_live:
 			wave_live = false
 			if wave + 1 >= waves.size():
-				var last := stage + 1 >= STAGES.size()
+				var last := stage + 1 >= stages.size()
 				state = "clear" if last else "stage_clear"
 				timer = END_DELAY if last else STAGE_GAP
-				events.append(["clear"] if last else ["stage_clear", stage + 1, STAGES[stage + 1].name])
+				events.append(["clear"] if last else ["stage_clear", stage + 1, stages[stage + 1].name])
 				return
 			timer = WAVE_GAP
 		elif timer <= 0.0:
 			wave += 1
 			wave_live = true
-			for kind in 4:
+			for kind in waves[wave].size():
 				for n in waves[wave][kind]:
 					to_spawn.append(kind)
 			for n in range(to_spawn.size() - 1, 0, -1):  # shuffle with our own seed
@@ -591,7 +608,12 @@ func _move_enemies(dt: float) -> void:
 			e.wind -= dt
 			e.anim = 1 if e.move != "charge" else 3
 			if e.wind <= 0.0:
-				if e.move == "charge":
+				if e.move == "shoot":
+					bolts.append({"pos": e.pos + e.wdir * 0.6, "dir": e.wdir, "left": k.range + 2.0, "dmg": k.dmg})
+					events.append(["bolt", id])
+					e.cool = k.cool
+					e.anim = 3
+				elif e.move == "charge":
 					e.dash = k.charge_len / k.charge_speed
 					e.dash_hit = []
 					e.anim = 4
@@ -611,6 +633,22 @@ func _move_enemies(dt: float) -> void:
 		var goal: Vector2 = e.waypoint if e.wp else heroes[t].pos
 		var to: Vector2 = goal - e.pos
 		var dist := to.length()
+		if k.get("ranged", false) and not e.wp:  # a drone: hover at a distance, circle a little, then fire
+			e.rot = atan2(to.x, to.y)
+			var dirn: Vector2 = to / maxf(dist, 0.001)
+			if dist < k.range and e.cool <= 0.0:
+				e.move = "shoot"
+				e.wind = k.windup
+				e.wdir = dirn
+				e.anim = 1
+				events.append(["windup", id, e.wind, k.range, e.wdir.x, e.wdir.y, CHARGE_COS])
+				continue
+			var want: Vector2 = (heroes[t].pos - dirn * k.keep) - e.pos
+			var orbit := Vector2(-dirn.y, dirn.x) * (1.0 if id % 2 == 0 else -1.0)
+			var mv: Vector2 = want.limit_length(1.0) + orbit * 0.45
+			e.pos = resolve(e.pos + mv.normalized() * k.speed * dt * held, k.radius, circles, boxes, play)
+			e.anim = 0
+			continue
 		if boss and not e.wp and e.charge_cool <= 0.0 and dist > 5.0 and dist < k.charge_len:
 			e.rot = atan2(to.x, to.y)
 			e.move = "charge"
@@ -664,6 +702,28 @@ func _strike(id: int, e: Dictionary) -> void:
 		var in_front: bool = d < 0.4 or to.normalized().dot(e.wdir) > STRIKE_COS or e.move == "slam"
 		if d < k.reach + HERO_RADIUS + 0.15 and in_front:
 			_hurt(i, k.dmg)
+
+
+func _move_bolts(dt: float) -> void:
+	for b in bolts.duplicate():
+		b.pos += b.dir * BOLT_SPEED * dt
+		b.left -= BOLT_SPEED * dt
+		var hit := false
+		for i in 2:
+			if not heroes[i].down and heroes[i].pos.distance_to(b.pos) < HERO_RADIUS + 0.25:
+				_hurt(i, b.dmg)
+				hit = true
+				break
+		if hit or b.left <= 0.0:
+			bolts.erase(b)
+
+
+## Go to another level (the game loads its arena, then calls setup(), which starts stage 1).
+func start_level(l: int) -> void:
+	level = clampi(l, 0, LEVELS.size() - 1)
+	stages = LEVELS[level].stages
+	stage = 0
+	events.append(["level", level, LEVELS[level].name])
 
 
 func _dash(id: int, e: Dictionary, dt: float) -> void:
@@ -863,7 +923,14 @@ func snapshot() -> Array:
 		ps.append_array([id, pickups[id].x, pickups[id].y])
 	return [state, wave, potions, heroes[ASH].hp, heroes[ANA].hp, heroes[ASH].down, heroes[ANA].down,
 		heroes[ANA].revive_t / REVIVE_TIME, es, ps, kills, contribution[ASH], contribution[ANA],
-		stage, STAGES[stage].waves.size(), heroes[ASH].guard, heroes[ANA].healing,
+		stage, stages[stage].waves.size(), heroes[ASH].guard, heroes[ANA].healing,
 		heroes[ASH].meter, heroes[ANA].meter, heroes[ASH].guard_e, heroes[ASH].guard_lock,
 		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock,
-		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA]]
+		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA], level, _bolt_points()]
+
+
+func _bolt_points() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for b in bolts:
+		out.append_array([b.pos.x, b.pos.y, b.dir.x, b.dir.y])
+	return out

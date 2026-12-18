@@ -10,7 +10,7 @@ signal dev_pressed(cmd: String)
 ## Dev mode buttons (F3), for testing: label, command.
 const DEV_BUTTONS := [["Stage 1", "stage1"], ["Stage 2", "stage2"], ["Stage 3", "stage3"], ["Boss fight", "boss"],
 	["Campfire", "camp"], ["Clear wave", "wave"], ["God mode", "god"], ["Full power", "power"],
-	["+3 potions", "potions"], ["Refill revive", "revive"]]
+	["+3 potions", "potions"], ["Refill revive", "revive"], ["Cubbon Park", "cubbon"], ["Mumbai", "mumbai"]]
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
@@ -644,7 +644,9 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 		c.mat.set_shader_parameter("grey", 1.0 if down else 0.0)
 	var st: int = int(snap[13]) if snap.size() > 14 else 0
 	var waves: int = int(snap[14]) if snap.size() > 14 else 1
-	stage_label.text = "STAGE %d / %d  ·  %s" % [st + 1, Combat.STAGES.size(), String(Combat.STAGES[st].name).to_upper()]
+	var sts: Array = Combat.LEVELS[int(snap[31]) if snap.size() > 31 else 0].stages
+	st = mini(st, sts.size() - 1)
+	stage_label.text = "STAGE %d / %d  ·  %s" % [st + 1, sts.size(), String(sts[st].name).to_upper()]
 	wave_label.text = "Wave %d / %d  ·  %d defeated" % [clampi(int(snap[1]) + 1, 1, waves), waves, int(snap[10])]
 	var m: float = float(snap[17 + me]) if snap.size() > 18 else 0.0
 	meter_bar.value = m / Combat.METER_MAX
@@ -688,7 +690,7 @@ func _build_dev() -> void:
 	var box := VBoxContainer.new()
 	dev_panel.add_child(box)
 	var title := _label(box, 14, GOLD)
-	title.text = "DEV MODE  (F3 to hide)"
+	title.text = "DEV MODE  (F3 to hide)\nstage buttons: the current level"
 	var grid := GridContainer.new()
 	grid.columns = 2
 	box.add_child(grid)

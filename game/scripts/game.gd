@@ -12,16 +12,22 @@ extends Node3D
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
-	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf"]
+	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf", "res://assets/characters/zombie_commuter.glb",
+	"res://assets/characters/drone.gltf"]
+const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb"]
+const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1]  # drones hover
 ## per kind, clips for the anim codes: run, attack wind-up, hit, idle, charge (brute)
 const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],
 	["Sprint", "Punch_Jab", "Hit_Chest", "Idle", "Sprint"],
 	["Run", "Attack", "HitReact_Left", "Idle", "Run"],
-	["Walk", "Idle_Attack", "HitReact", "Idle", "Run"]]
-const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death"]
+	["Walk", "Idle_Attack", "HitReact", "Idle", "Run"],
+	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Zombie_Walk_Fwd"],
+	["Run", "Shoot", "Idle", "Idle", "Run"]]
+const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death", "Death01", "Dead"]
 ## per kind: model scale, tint, health bar height (before scale), how many to keep ready
 const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
-	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1]]
+	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1],
+	[1.0, Color(1, 1, 1), 2.1, 16], [1.0, Color(1, 1, 1), 1.4, 6]]
 const LOOPED := ["Run", "Walk", "Idle"]
 const STICK_CLIPS := ["Sword_Attack", "Punch_Cross", "OverhandThrow"]  # swing, backhand, overhead smash
 const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross"]
@@ -43,6 +49,12 @@ const CAMP_SEATS := [Vector3(-0.3, 0, 2.3), Vector3(0.3, 0, 2.3)]
 const LEAF := [Vector2(0, 0), Vector2(0, 1.5), Vector2(-1.8, 3.0), Vector2(-2.0, 5.0), Vector2(-1.1, 6.8),
 	Vector2(0, 8.0), Vector2(1.1, 6.8), Vector2(2.0, 5.0), Vector2(1.8, 3.0)]
 const LEAF_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 1, 1, 5]
+## Mumbai's constellation: the Sea Link, a cable-stayed bridge (deck, two pylons and their cables).
+const SEA_LINK := [Vector2(-4.5, 0), Vector2(-2.8, 0), Vector2(-1, 0), Vector2(1, 0), Vector2(2.8, 0), Vector2(4.5, 0),
+	Vector2(-1, 6), Vector2(1, 6), Vector2(0, 7.4)]
+const SEA_LINK_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 2, 6, 3, 7, 6, 8, 8, 7, 6, 0, 6, 1, 7, 4, 7, 5]
+const CONSTELLATIONS := [{"name": "THE CUBBON LEAF", "pts": LEAF, "lines": LEAF_LINES},
+	{"name": "THE SEA LINK", "pts": SEA_LINK, "lines": SEA_LINK_LINES}]
 const CAMP_LOOK := {
 	"sun_color": Color("8fa6ff"), "sun": 0.3, "sun_elev": 35.0, "sun_azim": 160.0,
 	"sky_top": Color("05071a"), "sky_horizon": Color("1d2244"), "ground": Color("0a0c12"),
@@ -65,7 +77,10 @@ var combat := Combat.new()
 var sim_acc := 0.0
 var snap: Array = []          # latest stage snapshot (from our own Combat, or from the host)
 var enemy_views := {}         # id -> {node, ap, kind, pos, rot, anim}
-var pools := [[], [], [], []]
+var pools := [[], [], [], [], [], []]
+var arena: Node3D
+var arena_level := 0
+var bolt_views: Array = []   # glowing drone bolts, pooled
 var dying: Array = []
 var shot_views := {}          # id -> {node, dir, left, speed}
 var pickup_views := {}
@@ -107,6 +122,7 @@ var camp_lanterns: Array = []  # {node, t, from, to, phase}
 var camp_lines: MeshInstance3D
 var camp_lines_mat: StandardMaterial3D
 var lines_t := -1.0
+var camp_shape: Dictionary = CONSTELLATIONS[0]
 var camp_hearts: CPUParticles3D
 var camp_star: MeshInstance3D
 var star_t := 6.0
@@ -116,6 +132,7 @@ var cam_pitch := deg_to_rad(48.0)
 var cam_drag := false
 var hold_on := false
 var curse := -1.0
+var auto_replay_t := 0.0
 var quality := "low"
 var net: Net
 var partner_target := {}
@@ -142,7 +159,7 @@ func _ready() -> void:
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
 	_build_world()
-	var markers := _load_arena()
+	var markers := _load_arena(0)
 	_spawn_heroes()
 	_make_meshes()
 	_build_aim()  # before the enemy pool: each enemy carries a wind-up marker
@@ -174,15 +191,17 @@ func _ready() -> void:
 		elif arg == "--autoplay":
 			autoplay = true
 		elif arg.begins_with("--stage="):  # test hook: start at stage N (1-3)
-			combat.stage = clampi(int(arg.trim_prefix("--stage=")) - 1, 0, Combat.STAGES.size() - 1)
+			combat.stage = clampi(int(arg.trim_prefix("--stage=")) - 1, 0, combat.stages.size() - 1)
 			combat.start_stage(true)
+		elif arg == "--mumbai":  # test hook: start in Mumbai
+			_go_level(1)
 		elif arg == "--camp":  # test hook: go straight to the campfire
 			combat.start_campfire.call_deferred()
 		elif arg.begins_with("--speed="):  # test hook: run the game faster
 			Engine.time_scale = float(arg.trim_prefix("--speed="))
 		elif arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
-	_say("Stage 1: %s" % Combat.STAGES[0].name, 3.0)
+	_say("Stage 1: %s" % combat.stages[0].name, 3.0)
 
 
 # ---------------------------------------------------------------- who is who
@@ -238,7 +257,27 @@ func _events(evs: Array) -> void:
 		_fx(ev)
 
 
+## Host: switch level. Load its arena, then the rules start its stage 1; the revive carries over (one per game).
+func _go_level(l: int) -> void:
+	var keep: int = combat.revives_left
+	combat.start_level(l)
+	var mk := _load_arena(l)
+	combat.setup(mk.gates, spawns, mk.colliders, mk.play, 7 + l)
+	combat.revives_left = keep
+	curse = -1.0
+
+
+## Client: make sure the arena matches the host's level.
+func _ensure_arena(l: int) -> void:
+	if l != arena_level:
+		_load_arena(l)
+		curse = -1.0
+
+
 func _apply_act(i: int, kind: String, dir: Vector2) -> void:
+	if kind == "dev_mumbai" or kind == "dev_cubbon":
+		_go_level(1 if kind == "dev_mumbai" else 0)
+		return
 	if kind.begins_with("dev_"):
 		combat.dev(kind.trim_prefix("dev_"))
 		return
@@ -255,9 +294,9 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"drink": combat.drink(i)
 		"hold_on": combat.set_hold(i, true)
 		"hold_off": combat.set_hold(i, false)
-		"replay":
+		"replay":  # from the campfire on to the next level (the last one so far plays again)
 			if combat.state == "campfire" and combat.lanterns >= Combat.LANTERNS:
-				combat.reset()
+				_go_level(mini(combat.level + 1, Combat.LEVELS.size() - 1))
 		_: combat.act(i, kind, dir)
 
 
@@ -305,6 +344,8 @@ func _process(delta: float) -> void:
 	_send_state(delta)
 	if not camp_on and snap.size() > 28 and snap[0] == "campfire":
 		_enter_camp()  # joined during the campfire
+	if is_client() and snap.size() > 31 and int(snap[31]) != arena_level:
+		_ensure_arena(int(snap[31]))
 	if camp_on:
 		_camp_frame(delta)
 	else:
@@ -321,6 +362,10 @@ func _process(delta: float) -> void:
 				snap[10] if snap.size() else "-", snap[3] if snap.size() else "-", snap[4] if snap.size() else "-",
 				snap[2] if snap.size() else "-", stats.snaps, stats.states, stats.events, enemy_views.size()])
 			get_tree().quit()
+
+
+func _stages() -> Array:
+	return Combat.LEVELS[arena_level].stages
 
 
 func _down(i: int) -> bool:
@@ -632,16 +677,21 @@ func _draw_stage(delta: float) -> void:
 			v.ap.play(ENEMY_DEATH[v.kind], 0.1, CLIP_SPEED.get(ENEMY_DEATH[v.kind], 1.0))
 			v.t = 1.4
 			dying.append(v)
+			if v.kind == Combat.DRONE:  # drones spark and drop
+				_puff(v.node.position + Vector3(0, 0.6, 0), Color(2.0, 1.5, 0.5), 16, 0.45)
 	var k := minf(1.0, (12.0 if is_client() else 30.0) * delta)
 	for v in enemy_views.values():
 		var n: Node3D = v.node
-		n.position = n.position.lerp(Vector3(v.pos.x, 0, v.pos.y), k)
+		var hover: float = ENEMY_Y[v.kind] + (sin(Time.get_ticks_msec() / 300.0 + v.pos.x) * 0.12 if ENEMY_Y[v.kind] > 0.0 else 0.0)
+		n.position = n.position.lerp(Vector3(v.pos.x, hover, v.pos.y), k)
 		n.rotation.y = lerp_angle(n.rotation.y, v.rot, k)
 		var clip: String = ENEMY_CLIPS[v.kind][v.anim]
 		if v.ap.current_animation != clip and not (v.anim == 1 and v.wind_t <= 0.0 and v.ap.is_playing()):
 			v.ap.play(clip, 0.15, CLIP_SPEED.get(clip, 1.0))
 	for v in dying.duplicate():
 		v.t -= delta
+		if v.node.position.y > 0.0:
+			v.node.position.y = maxf(0.0, v.node.position.y - delta * 3.5)
 		if v.t <= 0.0:
 			dying.erase(v)
 			v.node.visible = false
@@ -701,10 +751,13 @@ func _draw_stage(delta: float) -> void:
 	# the curse creeps in through the level: a sunny morning in stage 1, dark by the brute
 	var waves := maxf(1.0, float(snap[14])) if snap.size() > 14 else 3.0
 	var done := float(snap[13] if snap.size() > 14 else 0) + clampf(float(snap[1]) / waves, 0.0, 1.0)
-	var target_curse := clampf(done / Combat.STAGES.size(), 0.0, 1.0) * 0.6 if snap[0] != "clear" else 0.65
+	var target_curse := clampf(done / _stages().size(), 0.0, 1.0) * 0.6 if snap[0] != "clear" else 0.65
+	if arena_level == 1:
+		# Mumbai: hazy evening into dusk across its first stage; the neon night waits for its later stages
+		target_curse = clampf(done / 3.0, 0.0, 1.0) if snap[0] != "clear" else 0.4
 	if absf(target_curse - curse) > 0.002 and not camp_on:
 		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
-		Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
+		Look.apply(Look.at(Look.PLACES[arena_level], curse), env, sun, lamp_mats)
 	# the stick is only in Ash's hand while it is the chosen weapon (or the partner is Ash)
 	stick.visible = me() != Combat.ASH or HERO_WEAPONS[0][weapon_i] == "stick"
 
@@ -868,8 +921,15 @@ func _fx(ev: Array) -> void:
 			_say("Campfire.  You are both healed", 3.0)
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
+		"level":
+			_exit_camp()
+			_ensure_arena(int(ev[1]))
+			_say("Level %d: %s" % [int(ev[1]) + 1, ev[2]], 3.5)
+		"bolt":
+			if enemy_views.has(ev[1]):
+				_puff(enemy_views[ev[1]].node.position + Vector3(0, 1.5, 0), Color(0.4, 1.6, 2.0), 6, 0.25)
 		"constellation":
-			_say("A new constellation:  THE CUBBON LEAF", 5.0)
+			_say("A new constellation:  %s" % camp_shape.name, 5.0)
 		"pickup":
 			_say("+1 potion", 1.0)
 		"drink":
@@ -895,7 +955,7 @@ func _fx(ev: Array) -> void:
 					heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
 				anims[i].set_base("Idle")
 			advancing = false
-			_say("Stage %d of %d: %s" % [int(ev[1]) + 1, Combat.STAGES.size(), ev[2]], 3.0)
+			_say("Stage %d of %d: %s" % [int(ev[1]) + 1, _stages().size(), ev[2]], 3.0)
 
 
 ## Where a lobbed stone is at time t (0..1) of its flight: out of the hand, up, and down on the target.
@@ -1131,6 +1191,7 @@ func _draw_aim() -> void:
 
 ## Healing (link, rising + signs, numbers) and the power zones on the ground.
 func _draw_fx(delta: float) -> void:
+	_draw_bolts()
 	var healing: bool = snap.size() > 16 and bool(snap[16])
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
@@ -1199,6 +1260,29 @@ func _draw_fx(delta: float) -> void:
 
 
 ## Stick swings leave a bright arc that sweeps across and fades (the smash: wider, warmer).
+## Drone bolts: short glowing streaks, flying straight down their lanes.
+func _draw_bolts() -> void:
+	var bs: PackedFloat32Array = snap[32] if snap.size() > 32 else PackedFloat32Array()
+	var n := bs.size() / 4
+	while bolt_views.size() < n:
+		var m := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.09
+		cap.height = 0.8
+		m.mesh = cap
+		m.material_override = _glow_mat(Color(0.6, 1.8, 2.4), false)
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(m)
+		bolt_views.append(m)
+	for i in bolt_views.size():
+		var m: MeshInstance3D = bolt_views[i]
+		m.visible = i < n
+		if i < n:
+			var d := Vector3(bs[i * 4 + 2], 0, bs[i * 4 + 3])
+			m.basis = Basis.looking_at(d, Vector3.UP) * Basis(Vector3.RIGHT, PI / 2.0)
+			m.position = Vector3(bs[i * 4], 1.45, bs[i * 4 + 1])
+
+
 func _draw_trails(delta: float) -> void:
 	var im: ImmediateMesh = trail.mesh
 	im.clear_surfaces()
@@ -1754,8 +1838,8 @@ func _glow_mat(c: Color, billboard: bool) -> StandardMaterial3D:
 
 
 ## Where lantern k ends up: a point of the level's constellation, high over the fire.
-static func _star_point(k: int) -> Vector3:
-	var p: Vector2 = LEAF[k]
+func _star_point(k: int) -> Vector3:
+	var p: Vector2 = camp_shape.pts[k]
 	return CAMP_AT + Vector3(p.x * 1.7, 8.5 + p.y * 1.1, -30.0)
 
 
@@ -1764,6 +1848,7 @@ func _enter_camp() -> void:
 		_build_camp()
 	camp_on = true
 	camp_t = 0.0
+	camp_shape = CONSTELLATIONS[mini(arena_level, CONSTELLATIONS.size() - 1)]
 	lines_t = -1.0
 	camp.visible = true
 	for l in camp_lanterns:
@@ -1810,6 +1895,12 @@ func _camp_frame(delta: float) -> void:
 	if want != hold_on:
 		hold_on = want
 		_send_act("hold_on" if hold_on else "hold_off")
+	# test runs: once the constellation is done, the host's autoplay presses Enter to travel on
+	if autoplay and not is_client() and snap.size() > 28 and int(snap[28]) >= Combat.LANTERNS:
+		auto_replay_t += delta
+		if auto_replay_t > 4.0:
+			auto_replay_t = 0.0
+			_send_act("replay")
 	if not net.online and not is_client():
 		combat.set_hold(other(), hold_on)
 	for i in 2:
@@ -1856,7 +1947,7 @@ func _camp_frame(delta: float) -> void:
 		lines_t += delta
 		_draw_lines()
 	if lit >= Combat.LANTERNS:
-		hud.set_camp(true, "Enter: play Cubbon Park again   ·   Mumbai is next in development")
+		hud.set_camp(true, "Enter: on to Mumbai" if arena_level == 0 else "Enter: play Mumbai again   ·   its next stages are coming")
 	else:
 		hud.set_camp(true, "Hold SPACE together to hold hands        %s %s     %s %s        Lanterns  %d / %d" % [
 			NAMES[0], "holding" if holding[0] else "...", NAMES[1], "holding" if holding[1] else "...", lit, Combat.LANTERNS])
@@ -1886,14 +1977,15 @@ func _send_lantern(n: int) -> void:
 func _draw_lines() -> void:
 	var im := camp_lines.mesh as ImmediateMesh
 	im.clear_surfaces()
-	var shown := clampf((lines_t - 3.0) / 0.3, 0.0, LEAF_LINES.size() / 2.0)
+	var lines: Array = camp_shape.lines
+	var shown := clampf((lines_t - 3.0) / 0.3, 0.0, lines.size() / 2.0)
 	if shown <= 0.0:
 		return
 	camp_lines_mat.albedo_color.a = 0.85
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for s in int(ceil(shown)):
-		var a: Vector3 = _star_point(LEAF_LINES[s * 2]) - CAMP_AT
-		var b: Vector3 = _star_point(LEAF_LINES[s * 2 + 1]) - CAMP_AT
+		var a: Vector3 = _star_point(lines[s * 2]) - CAMP_AT
+		var b: Vector3 = _star_point(lines[s * 2 + 1]) - CAMP_AT
 		b = a.lerp(b, clampf(shown - s, 0.0, 1.0))
 		var side := Vector3(-(b - a).y, (b - a).x, 0).normalized() * 0.07
 		for v in [a - side, a + side, b + side, a - side, b + side, b - side]:
@@ -1931,8 +2023,13 @@ func _build_world() -> void:
 	cam.current = true
 
 
-func _load_arena() -> Dictionary:
-	var arena: Node3D = load("res://assets/places/cubbon.glb").instantiate()
+func _load_arena(l: int) -> Dictionary:
+	if arena:
+		arena.queue_free()
+	lamp_mats.clear()
+	spawns = []
+	arena_level = l
+	arena = load(ARENAS[l]).instantiate()
 	Instancing.merge(arena)
 	add_child(arena)
 	var out := {"gates": [], "colliders": {}, "play": 30.0}
@@ -2191,6 +2288,15 @@ func _shoot(path: String) -> void:
 		combat.power(Combat.ANA, 0, Vector2(-4.5, -3.5))
 		force_heal = true
 		await get_tree().create_timer(1.2).timeout
+	if "--shot-drone" in args:  # bring a lab drone in front of Ash and let it fire, for a picture
+		for id in combat.enemies:
+			var e: Dictionary = combat.enemies[id]
+			if e.kind == Combat.DRONE:
+				e.wp = false
+				e.pos = combat.heroes[Combat.ASH].pos + Vector2(4.5, -6.5)
+				e.cool = 0.0
+				break
+		await get_tree().create_timer(1.25).timeout
 	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
 		for id in enemy_views:
 			var v: Dictionary = enemy_views[id]

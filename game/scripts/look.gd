@@ -23,6 +23,29 @@ const CUBBON := [
 	},
 ]
 
+## Mumbai: hazy orange evening rush hour -> streetlights and blue screens -> the lab's neon night.
+const MUMBAI := [
+	{ # 0: hazy orange evening, smog in the air
+		"sun_color": Color("ffd0a8"), "sun": 1.15, "sun_elev": 18.0, "sun_azim": 250.0,
+		"sky_top": Color("4c6694"), "sky_horizon": Color("efbc95"), "ground": Color("5d5650"),
+		"fog": Color("c4a593"), "fog_near": 45.0, "fog_far": 160.0, "fog_amount": 0.65,
+		"ambient": 0.9, "exposure": 1.05, "saturation": 0.95, "glow": 0.45, "lamps": 0.6,
+	},
+	{ # 0.5: dusk, orange streetlights on, screens glowing blue
+		"sun_color": Color("ff8a5c"), "sun": 0.8, "sun_elev": 8.0, "sun_azim": 255.0,
+		"sky_top": Color("1d2550"), "sky_horizon": Color("b8607a"), "ground": Color("3a3340"),
+		"fog": Color("8a6878"), "fog_near": 35.0, "fog_far": 130.0, "fog_amount": 0.7,
+		"ambient": 1.4, "exposure": 1.2, "saturation": 0.95, "glow": 0.7, "lamps": 1.0,
+	},
+	{ # 1: night, the lab's cyan and magenta neon
+		"sun_color": Color("8fb4ff"), "sun": 0.55, "sun_elev": 40.0, "sun_azim": 200.0,
+		"sky_top": Color("070a1c"), "sky_horizon": Color("2a1d4a"), "ground": Color("15131f"),
+		"fog": Color("2b2550"), "fog_near": 25.0, "fog_far": 110.0, "fog_amount": 0.8,
+		"ambient": 1.8, "exposure": 1.3, "saturation": 1.0, "glow": 0.9, "lamps": 1.3,
+	},
+]
+const PLACES := [CUBBON, MUMBAI]
+
 static func at(stops: Array, curse: float) -> Dictionary:
 	var x := clampf(curse, 0.0, 1.0) * (stops.size() - 1)
 	var i := mini(int(floor(x)), stops.size() - 2)

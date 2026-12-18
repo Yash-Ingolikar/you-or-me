@@ -441,5 +441,41 @@ func _init() -> void:
 	c.dev("stage1")
 	check(c.stage == 0 and c.state == "fight", "dev: back to stage 1 from the campfire")
 
+	# 9. Mumbai: level switch keeps the revive; commuters pour in; a drone's bolt hits whoever stays in its lane
+	c = fresh()
+	c.revives_left = 0
+	c.events.clear()
+	c.start_level(1)
+	c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 24), Vector2(0.7, 24)], {"circles": [], "boxes": []}, 30.0)
+	check(c.level == 1 and c.stage == 0 and c.stages == Combat.MUMBAI_STAGES and c.state == "fight", "level 2 (Mumbai) starts at its stage 1")
+	check(c.events.any(func(ev): return ev[0] == "level" and ev[1] == 1), "the level change is announced")
+	var kinds := {}
+	for f in 200:
+		c.step(0.05)
+		for e in c.enemies.values():
+			kinds[e.kind] = true
+	check(kinds.has(Combat.COMMUTER) and not kinds.has(Combat.JOGGER), "Mumbai's first wave is zombie commuters")
+	for stay in [true, false]:
+		c = fresh()
+		c.timer = 99.0
+		c.wave_live = true
+		var d := c.spawn(Combat.DRONE, c.heroes[0].pos + Vector2(0, -9.0))
+		c.enemies[d].wp = false
+		var hp0: float = c.heroes[0].hp
+		var marked := false
+		for f in 60:
+			c.step(0.05)
+			if not marked and c.enemies[d].wind > 0.0:
+				marked = true
+				if not stay:
+					c.set_hero_pos(0, c.heroes[0].pos + Vector2(2.5, 0))
+			if c.heroes[0].hp < hp0:
+				break
+			c.heroes[1].pos = Vector2(20, 20)  # keep Ana out of it
+		if stay:
+			check(marked and c.heroes[0].hp < hp0, "a drone marks a lane, then its bolt hits a hero who stays in it")
+		else:
+			check(marked and c.heroes[0].hp == hp0, "stepping out of the drone's lane dodges the bolt")
+
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)
