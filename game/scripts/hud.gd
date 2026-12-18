@@ -5,6 +5,12 @@ extends CanvasLayer
 
 signal host_pressed
 signal join_pressed(code: String)
+signal dev_pressed(cmd: String)
+
+## Dev mode buttons (F3), for testing: label, command.
+const DEV_BUTTONS := [["Stage 1", "stage1"], ["Stage 2", "stage2"], ["Stage 3", "stage3"], ["Boss fight", "boss"],
+	["Campfire", "camp"], ["Clear wave", "wave"], ["God mode", "god"], ["Full power", "power"],
+	["+3 potions", "potions"], ["Refill revive", "revive"]]
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
@@ -54,6 +60,7 @@ var lobby_status: Label
 var colors: Array
 var fight_ui: Array = []     # hidden at the campfire
 var camp_label: Label
+var dev_panel: PanelContainer
 var names: Array
 
 
@@ -116,6 +123,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	camp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	camp_label.add_theme_constant_override("outline_size", 8)
 	camp_label.visible = false
+	_build_dev()
 	# banner, upper middle
 	banner = _label(root, 34, TEXT)
 	banner.anchor_right = 1.0
@@ -529,7 +537,7 @@ func _tips(hero: int) -> void:
 		rows += [[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
 			[["E"], "Hold beside Ash to revive him: ONE revive per game"],
-			[["R"], "Vine trap: roots enemies where you aim"],
+			[["R"], "Vine trap: holds enemies stunned where you aim (no damage)"],
 			[["F"], "Healing bloom: a flower circle that heals you both"],
 			[["B"], "Diamond shell (once per level, when Ash is under 20%): heals him full"]]
 	rows += [[[], "Hits, combos and kills fill the power meter; a power costs half"],
@@ -539,7 +547,8 @@ func _tips(hero: int) -> void:
 		[[], "If Ana falls, the stage restarts"],
 		[[], "If Ash falls with no revive left: game over, the level starts again"],
 		[["Space"], "At the campfire: hold together to hold hands"],
-		[["F1"], "Quality"], [["Esc"], "Quit"]]
+		[["MMB", "Z", "X"], "Turn the camera (drag the middle mouse button); V resets it"],
+		[["F1"], "Quality"], [["F3"], "Dev mode: jump to any stage, the boss, the campfire"], [["Esc"], "Quit"]]
 	for r in rows:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -666,4 +675,33 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 
 
 func over_lobby(pos: Vector2) -> bool:
-	return lobby.get_global_rect().grow(6).has_point(pos)
+	return lobby.get_global_rect().grow(6).has_point(pos) or (dev_panel.visible and dev_panel.get_global_rect().grow(6).has_point(pos))
+
+
+## The dev panel: jump to any stage, the boss or the campfire, and a few cheats. F3 shows it.
+func _build_dev() -> void:
+	dev_panel = _panel(Color(0.12, 0.05, 0.08, 0.85), 12)
+	root.add_child(dev_panel)
+	dev_panel.offset_left = 16.0
+	dev_panel.anchor_top = 0.18
+	dev_panel.anchor_bottom = 0.18
+	var box := VBoxContainer.new()
+	dev_panel.add_child(box)
+	var title := _label(box, 14, GOLD)
+	title.text = "DEV MODE  (F3 to hide)"
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	for b in DEV_BUTTONS:
+		var btn := Button.new()
+		btn.text = b[0]
+		btn.focus_mode = Control.FOCUS_NONE  # Space must stay "hold hands", not press a button
+		btn.custom_minimum_size = Vector2(118, 0)
+		var cmd: String = b[1]
+		btn.pressed.connect(func(): dev_pressed.emit(cmd))
+		grid.add_child(btn)
+	dev_panel.visible = false
+
+
+func toggle_dev() -> void:
+	dev_panel.visible = not dev_panel.visible

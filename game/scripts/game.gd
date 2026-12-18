@@ -35,9 +35,10 @@ const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Sh
 const HERO_SPEED := 4.5
 const LEASH := 15.0
 const SIM_DT := 1.0 / 30.0
+const CAM_DIST := 14.16        # the shared high camera: 48 degrees down by default
 const NAMES := ["Ash", "Ana"]
 const CAMP_AT := Vector3(700, 0, 0)            # far from the park: the camera's far plane hides one from the other
-const CAMP_SEATS := [Vector3(-0.42, 0, 2.3), Vector3(0.42, 0, 2.3)]
+const CAMP_SEATS := [Vector3(-0.3, 0, 2.3), Vector3(0.3, 0, 2.3)]
 ## The Cubbon constellation: a leaf on its stem (9 stars = 9 lanterns), and its lines.
 const LEAF := [Vector2(0, 0), Vector2(0, 1.5), Vector2(-1.8, 3.0), Vector2(-2.0, 5.0), Vector2(-1.1, 6.8),
 	Vector2(0, 8.0), Vector2(1.1, 6.8), Vector2(2.0, 5.0), Vector2(1.8, 3.0)]
@@ -106,6 +107,13 @@ var camp_lanterns: Array = []  # {node, t, from, to, phase}
 var camp_lines: MeshInstance3D
 var camp_lines_mat: StandardMaterial3D
 var lines_t := -1.0
+var camp_hearts: CPUParticles3D
+var camp_star: MeshInstance3D
+var star_t := 6.0
+var camp_star_mat: StandardMaterial3D
+var cam_yaw := 0.0            # the player can turn the camera (middle mouse drag, Z / X)
+var cam_pitch := deg_to_rad(48.0)
+var cam_drag := false
 var hold_on := false
 var curse := -1.0
 var quality := "low"
@@ -150,6 +158,7 @@ func _ready() -> void:
 	add_child(net)
 	hud.host_pressed.connect(func(): net.host())
 	hud.join_pressed.connect(func(c): net.join(c))
+	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
 	net.status_changed.connect(func(t): hud.lobby_status.text = t; _auto_code())
 	_update_slots()
 	net.partner_connected.connect(_on_partner)
@@ -230,6 +239,9 @@ func _events(evs: Array) -> void:
 
 
 func _apply_act(i: int, kind: String, dir: Vector2) -> void:
+	if kind.begins_with("dev_"):
+		combat.dev(kind.trim_prefix("dev_"))
+		return
 	match kind:
 		"heal_on": combat.set_heal(i, true)
 		"heal_off": combat.set_heal(i, false)
@@ -260,6 +272,8 @@ func _send_act(kind: String, dir := Vector2.ZERO) -> void:
 # ---------------------------------------------------------------- per frame
 
 func _process(delta: float) -> void:
+	if not hud.code_edit.has_focus():
+		cam_yaw += (float(Input.is_key_pressed(KEY_X)) - float(Input.is_key_pressed(KEY_Z))) * 1.8 * delta
 	if not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
@@ -345,6 +359,7 @@ func _local_hero(delta: float) -> void:
 		if Input.is_key_pressed(KEY_S): dir.z += 1
 		if Input.is_key_pressed(KEY_A): dir.x -= 1
 		if Input.is_key_pressed(KEY_D): dir.x += 1
+		dir = dir.rotated(Vector3.UP, cam_yaw)  # W is always "away from the camera"
 		aim = _mouse_ground() - _flat(h.position)
 		# left click attacks, right click (hold) is the hero's ability; never both at once
 		var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _over_ui()
@@ -851,6 +866,8 @@ func _fx(ev: Array) -> void:
 		"campfire":
 			_enter_camp()
 			_say("Campfire.  You are both healed", 3.0)
+		"dev":
+			_say("DEV: " + String(ev[1]), 2.0)
 		"constellation":
 			_say("A new constellation:  THE CUBBON LEAF", 5.0)
 		"pickup":
@@ -1315,11 +1332,12 @@ func _camera(delta: float) -> void:
 	var b: Vector3 = heroes[1].position
 	var target := (a + b) * 0.5
 	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45) * (1.0 - 0.14 * ease(punch, 0.6))
-	var want := target + Vector3(0, 10.5, 9.5) * zoom
+	var off := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * CAM_DIST * zoom
+	var want := target + off
 	cam.position = cam.position.lerp(want, minf(1.0, 6.0 * delta)) if cam.position != Vector3.ZERO else want
 	shake = maxf(0.0, shake - delta)
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
-	cam.look_at(cam.position - Vector3(0, 10.5, 9.5) * zoom + Vector3(0, 1.0, 0) + jitter, Vector3.UP)
+	cam.look_at(cam.position - off + Vector3(0, 1.0, 0) + jitter, Vector3.UP)
 
 
 func _mouse_ground() -> Vector2:
@@ -1338,6 +1356,11 @@ func _over_ui() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
+		cam_drag = event.pressed
+	if event is InputEventMouseMotion and cam_drag:
+		cam_yaw -= event.relative.x * 0.008
+		cam_pitch = clampf(cam_pitch + event.relative.y * 0.005, deg_to_rad(22.0), deg_to_rad(72.0))
 	if event is InputEventMouseButton and event.pressed:
 		var n: int = HERO_WEAPONS[me()].size()
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
@@ -1371,6 +1394,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_R: _use_power(0, aim_vec)
 		KEY_F: _use_power(1, aim_vec)
 		KEY_F1: set_quality("high" if quality == "low" else "low")
+		KEY_F3: hud.toggle_dev()
+		KEY_V:
+			cam_yaw = 0.0
+			cam_pitch = deg_to_rad(48.0)
 		KEY_F2:
 			curse = fmod(curse + 0.5, 1.5)
 			Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
@@ -1452,7 +1479,7 @@ func _build_camp() -> void:
 	flame_mat.vertex_color_use_as_albedo = true
 	flame_mat.albedo_texture = _soft_dot()
 	var flames := CPUParticles3D.new()
-	flames.mesh = _quad(0.5, flame_mat)
+	flames.mesh = _quad(0.44, flame_mat)
 	flames.amount = 40
 	flames.lifetime = 0.85
 	flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
@@ -1472,8 +1499,8 @@ func _build_camp() -> void:
 	var g := Gradient.new()
 	g.set_color(0, Color(2.2, 1.5, 0.6, 0.0))
 	g.set_color(1, Color(0.6, 0.08, 0.02, 0.0))
-	g.add_point(0.12, Color(1.8, 1.05, 0.38, 0.85))
-	g.add_point(0.55, Color(1.5, 0.42, 0.1, 0.6))
+	g.add_point(0.12, Color(1.5, 0.9, 0.32, 0.75))
+	g.add_point(0.55, Color(1.3, 0.38, 0.1, 0.5))
 	flames.color_ramp = g
 	flames.position = Vector3(0, 0.3, 0)
 	camp.add_child(flames)
@@ -1534,6 +1561,148 @@ func _build_camp() -> void:
 	camp_motes = _ring_parts(_quad(0.06, flame_mat), 18, 0.12, 2.2, Color(2.4, 1.8, 0.9))
 	camp_motes.position = (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.55, 0)
 	camp.add_child(camp_motes)
+	# cosy touches: a little tent, fairy lights, kulhad chai, fireflies, hearts when you hold hands
+	var tent_mat := _camp_mat(Color(0.75, 0.42, 0.3), 0.0)
+	var tent := MeshInstance3D.new()
+	var prism := CylinderMesh.new()
+	prism.top_radius = 1.05
+	prism.bottom_radius = 1.05
+	prism.height = 2.0
+	prism.radial_segments = 3
+	prism.rings = 1
+	tent.mesh = prism
+	tent.material_override = tent_mat
+	tent.position = Vector3(-3.2, 0.52, -1.4)
+	tent.rotation = Vector3(0, 2.73, PI / 2.0)  # its open end faces the fire
+	camp.add_child(tent)
+	var door := MeshInstance3D.new()  # the warm glow of a lamp inside
+	door.mesh = _quad(0.7, null)
+	door.material_override = _glow_mat(Color(1.3, 0.75, 0.3, 0.9), false)
+	door.position = Vector3(-3.2, 0.35, -1.4) + Vector3(0.92, 0, 0.4) * 1.01
+	door.rotation.y = 1.16
+	camp.add_child(door)
+	var bulb_mat := _glow_mat(Color(1.9, 1.35, 0.6), false)
+	var bulb := SphereMesh.new()
+	bulb.radius = 0.045
+	bulb.height = 0.09
+	bulb.radial_segments = 6
+	bulb.rings = 3
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.03
+	pole.bottom_radius = 0.04
+	pole.height = 2.2
+	var pole_at := Vector3(3.0, 1.1, -2.4)
+	var pl := MeshInstance3D.new()
+	pl.mesh = pole
+	pl.material_override = wood_mat
+	pl.position = pole_at
+	camp.add_child(pl)
+	var a0 := Vector3(-3.2, 1.55, -1.4)
+	var a1 := pole_at + Vector3(0, 1.05, 0)
+	for k in 22:  # a sagging string of warm bulbs from the tent to the pole
+		var t := k / 21.0
+		var p := a0.lerp(a1, t) - Vector3(0, sin(t * PI) * 0.55, 0)
+		var b := MeshInstance3D.new()
+		b.mesh = bulb
+		b.material_override = bulb_mat
+		b.position = p
+		camp.add_child(b)
+	var stump := CylinderMesh.new()
+	stump.top_radius = 0.17
+	stump.bottom_radius = 0.2
+	stump.height = 0.36
+	var st := MeshInstance3D.new()
+	st.mesh = stump
+	st.material_override = wood_mat
+	st.position = Vector3(0.95, 0.18, 2.1)
+	camp.add_child(st)
+	var cup := CylinderMesh.new()  # kulhad: little clay chai cups
+	cup.top_radius = 0.045
+	cup.bottom_radius = 0.032
+	cup.height = 0.085
+	cup.radial_segments = 10
+	var clay := _camp_mat(Color(0.62, 0.3, 0.18), 0.0)
+	var steam_mat := _glow_mat(Color(1, 1, 1), true)
+	steam_mat.vertex_color_use_as_albedo = true
+	steam_mat.albedo_texture = _soft_dot()
+	for k in 2:
+		var cp := MeshInstance3D.new()
+		cp.mesh = cup
+		cp.material_override = clay
+		cp.position = Vector3(0.9 + k * 0.11, 0.405, 2.08 - k * 0.04)
+		camp.add_child(cp)
+		var steam := CPUParticles3D.new()
+		steam.mesh = _quad(0.09, steam_mat)
+		steam.amount = 6
+		steam.lifetime = 1.6
+		steam.direction = Vector3.UP
+		steam.spread = 8.0
+		steam.gravity = Vector3(0.05, 0.12, 0)
+		steam.initial_velocity_min = 0.12
+		steam.initial_velocity_max = 0.2
+		steam.scale_amount_min = 0.8
+		steam.scale_amount_max = 1.6
+		var gs := Gradient.new()
+		gs.set_color(0, Color(0.5, 0.45, 0.42, 0.0))
+		gs.set_color(1, Color(0.5, 0.45, 0.42, 0.0))
+		gs.add_point(0.3, Color(0.5, 0.45, 0.42, 0.35))
+		steam.color_ramp = gs
+		steam.position = cp.position + Vector3(0, 0.05, 0)
+		camp.add_child(steam)
+	var flies := CPUParticles3D.new()
+	flies.mesh = _quad(0.07, steam_mat)
+	flies.amount = 28
+	flies.lifetime = 6.0
+	flies.preprocess = 6.0
+	flies.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	flies.emission_box_extents = Vector3(7, 1.0, 6)
+	flies.position = Vector3(0, 1.3, -1.0)
+	flies.direction = Vector3.UP
+	flies.spread = 180.0
+	flies.gravity = Vector3.ZERO
+	flies.initial_velocity_min = 0.1
+	flies.initial_velocity_max = 0.35
+	var gf := Gradient.new()
+	gf.set_color(0, Color(1.3, 1.9, 0.5, 0.0))
+	gf.set_color(1, Color(1.3, 1.9, 0.5, 0.0))
+	gf.add_point(0.25, Color(1.3, 1.9, 0.5, 1.0))
+	gf.add_point(0.5, Color(0.5, 0.8, 0.2, 0.2))
+	gf.add_point(0.75, Color(1.3, 1.9, 0.5, 1.0))
+	flies.color_ramp = gf
+	camp.add_child(flies)
+	var heart_mat := _glow_mat(Color(1, 1, 1), true)
+	heart_mat.vertex_color_use_as_albedo = true
+	heart_mat.albedo_texture = load("res://assets/ui/heart.svg")
+	camp_hearts = CPUParticles3D.new()
+	camp_hearts.mesh = _quad(0.16, heart_mat)
+	camp_hearts.amount = 7
+	camp_hearts.lifetime = 2.6
+	camp_hearts.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	camp_hearts.emission_sphere_radius = 0.15
+	camp_hearts.direction = Vector3.UP
+	camp_hearts.spread = 20.0
+	camp_hearts.gravity = Vector3(0, 0.15, 0)
+	camp_hearts.initial_velocity_min = 0.3
+	camp_hearts.initial_velocity_max = 0.5
+	camp_hearts.scale_amount_min = 0.7
+	camp_hearts.scale_amount_max = 1.3
+	var gh := Gradient.new()
+	gh.set_color(0, Color(1.7, 0.55, 0.8, 0.0))
+	gh.set_color(1, Color(1.7, 0.55, 0.8, 0.0))
+	gh.add_point(0.15, Color(1.7, 0.55, 0.8, 0.95))
+	gh.add_point(0.7, Color(1.5, 0.45, 0.7, 0.7))
+	camp_hearts.color_ramp = gh
+	camp_hearts.position = (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 1.25, 0)
+	camp_hearts.emitting = false
+	camp.add_child(camp_hearts)
+	camp_star = MeshInstance3D.new()  # a shooting star now and then
+	var streak := BoxMesh.new()
+	streak.size = Vector3(4.0, 0.06, 0.06)
+	camp_star.mesh = streak
+	camp_star_mat = _glow_mat(Color(1.8, 1.8, 2.2, 0.0), false)
+	camp_star.material_override = camp_star_mat
+	camp_star.visible = false
+	camp.add_child(camp_star)
 	camp_lines = MeshInstance3D.new()
 	camp_lines.mesh = ImmediateMesh.new()
 	camp_lines_mat = _glow_mat(Color(1.6, 1.3, 0.7, 0.0), false)
@@ -1603,12 +1772,13 @@ func _enter_camp() -> void:
 	(camp_lines.mesh as ImmediateMesh).clear_surfaces()
 	for i in 2:
 		heroes[i].position = CAMP_AT + CAMP_SEATS[i]
-		heroes[i].rotation.y = PI + (-0.3 if i == Combat.ASH else 0.3)
+		heroes[i].rotation = Vector3(0, PI + (-0.45 if i == Combat.ASH else 0.45), 0)
 		anims[i].set_base("Sitting_Idle")
 	for t in trails:
 		t.t = 0.0
 	Look.apply(CAMP_LOOK, env, sun, lamp_mats)
 	cam.fov = 55.0
+	cam_yaw = 0.0
 	partner_target = {}
 
 
@@ -1622,8 +1792,10 @@ func _exit_camp() -> void:
 	curse = -1.0  # _draw_stage puts the park's look back
 	hud.set_camp(false)
 	partner_target = {}
+	cam_yaw = 0.0
 	for i in 2:
 		heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
+		heroes[i].rotation.z = 0.0
 		anims[i].set_base("Idle")
 
 
@@ -1642,8 +1814,24 @@ func _camp_frame(delta: float) -> void:
 		combat.set_hold(other(), hold_on)
 	for i in 2:
 		heroes[i].position = CAMP_AT + CAMP_SEATS[i]
+		# holding hands, they lean in: Ana's head on Ash's shoulder
+		var lean := (0.07 if i == Combat.ASH else -0.17) if both else 0.0
+		heroes[i].rotation.z = move_toward(heroes[i].rotation.z, lean, delta * 0.25)
 		anims[i].set_base("Sitting_Idle")
 		anims[i].process(delta)
+	camp_hearts.emitting = both
+	star_t -= delta
+	if star_t <= 0.0:
+		star_t = randf_range(9.0, 16.0)
+		var from := Vector3(randf_range(-30, 10), randf_range(24, 34), randf_range(-60, -45))
+		var to := from + Vector3(randf_range(14, 22), -randf_range(5, 9), 0)
+		camp_star.position = from
+		camp_star.basis = Basis.looking_at(to - from, Vector3.UP) * Basis(Vector3.UP, PI / 2.0)  # the streak lies along its path
+		camp_star.visible = true
+		var tw := create_tween()
+		tw.tween_property(camp_star, "position", to, 0.8)
+		tw.parallel().tween_method(func(a: float): camp_star_mat.albedo_color = Color(1.8, 1.8, 2.2, sin(a * PI)), 0.0, 1.0, 0.8)
+		tw.tween_callback(func(): camp_star.visible = false)
 	var mid: Vector3 = (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.55, 0)  # in the camp's own space
 	for i in 2:
 		var o: MeshInstance3D = camp_glow[i]
@@ -1676,17 +1864,18 @@ func _camp_frame(delta: float) -> void:
 
 
 func _camp_camera(_delta: float) -> void:
-	var sway := sin(camp_t * 0.12) * 0.7
-	cam.position = CAMP_AT + Vector3(1.3 + sway, 1.25, 5.9)
-	cam.look_at(CAMP_AT + Vector3(sway * 0.3, 3.9, -30.0), Vector3.UP)
+	var sway := sin(camp_t * 0.12) * 0.6
+	cam.position = CAMP_AT + Vector3(1.4 + sway, 1.3, 5.9).rotated(Vector3.UP, cam_yaw)
+	cam.look_at(CAMP_AT + Vector3(-0.3 + sway * 0.3, 3.9, -30.0).rotated(Vector3.UP, cam_yaw), Vector3.UP)
 
 
 func _send_lantern(n: int) -> void:
 	var m := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.22, 0.3, 0.22)
-	m.mesh = box
-	m.material_override = _glow_mat(Color(1.7, 1.1, 0.45), false)
+	var mat := _glow_mat(Color(1.7, 1.1, 0.45), false)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.albedo_texture = _soft_dot()
+	m.mesh = _quad(0.55, null)
+	m.material_override = mat
 	camp.add_child(m)
 	var from: Vector3 = CAMP_AT + (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.7, 0)
 	m.global_position = from
@@ -1972,6 +2161,10 @@ func _shoot(path: String) -> void:
 	await get_tree().create_timer(wait).timeout
 	if "--shot-tips" in args:
 		hud.toggle_tips()
+	if "--shot-dev" in args:  # the dev panel open and the camera turned, for a picture
+		hud.toggle_dev()
+		cam_yaw = 0.9
+		await get_tree().create_timer(1.0).timeout
 	if "--shot-guard" in args:
 		force_guard = true
 		await get_tree().create_timer(0.6).timeout

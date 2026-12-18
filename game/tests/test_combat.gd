@@ -193,6 +193,20 @@ func _init() -> void:
 	for f in 30:
 		c.step(0.05)
 	check(c.enemies[j].pos.distance_to(start) < 0.3, "the vine trap roots an enemy")
+	check(c.enemies[j].hp == Combat.KINDS[Combat.JOGGER].hp, "the vine trap does no damage")
+	# a jogger right beside Ash, caught in the vines, can't hit him
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var vj := c.spawn(Combat.JOGGER, c.heroes[0].pos + Vector2(1.0, 0))
+	c.enemies[vj].wp = false
+	c.heroes[1].meter = 100.0
+	c.power(1, 0, c.enemies[vj].pos - c.heroes[1].pos)
+	var ash_hp: float = c.heroes[0].hp
+	for f in 60:
+		c.step(0.05)
+	check(c.heroes[0].hp == ash_hp, "an enemy stunned by vines can't attack")
+	check(c.enemies[vj].stun > 0.0, "the vine trap stuns enemies inside it")
 	c.heroes[0].hp = 50.0
 	c.heroes[1].hp = 50.0
 	c.set_hero_pos(0, c.heroes[1].pos + Vector2(1, 0))
@@ -396,6 +410,36 @@ func _init() -> void:
 		if c.enemies.has(60 + n) and c.enemies[60 + n].hp >= 35.0:
 			hit_all = false
 	check(hit_all, "the splash hits all three thieves")
+
+	# 8. dev mode: jump to a stage, the boss, the campfire; god mode; refills
+	c = fresh()
+	c.dev("stage2")
+	check(c.stage == 1 and c.state == "fight", "dev: jump to stage 2")
+	c.dev("boss")
+	var boss_seen := false
+	for f in 200:
+		c.step(0.05)
+		for e in c.enemies.values():
+			if Combat.KINDS[e.kind].get("boss", false):
+				boss_seen = true
+	check(c.stage == 2 and boss_seen, "dev: the boss fight starts within 10 s")
+	c.dev("god")
+	var hp_god: float = c.heroes[0].hp
+	c._hurt(0, 50.0)
+	check(c.heroes[0].hp == hp_god, "dev: god mode takes no damage")
+	c.dev("god")
+	c.dev("wave")
+	check(c.enemies.is_empty(), "dev: clear the wave")
+	c.potions = 0
+	c.revives_left = 0
+	c.dev("potions")
+	c.dev("revive")
+	c.dev("power")
+	check(c.potions == 3 and c.revives_left == 1 and c.heroes[1].meter == Combat.METER_MAX, "dev: potions, revive and power refills")
+	c.dev("camp")
+	check(c.state == "campfire", "dev: jump to the campfire")
+	c.dev("stage1")
+	check(c.stage == 0 and c.state == "fight", "dev: back to stage 1 from the campfire")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

@@ -58,7 +58,7 @@ const METER_MAX := 100.0
 const POWERS := {
 	"slam": {"hero": ASH, "name": "Ground slam", "cost": 50.0, "radius": 4.0, "dmg": 45.0, "stun": 1.6},
 	"volley": {"hero": ASH, "name": "Stone volley", "cost": 50.0, "stones": 7, "spread": 2.6, "range": 11.0},
-	"vines": {"hero": ANA, "name": "Vine trap", "cost": 50.0, "radius": 3.2, "time": 4.5, "range": 13.0, "dps": 6.0},
+	"vines": {"hero": ANA, "name": "Vine trap", "cost": 50.0, "radius": 3.2, "time": 4.5, "range": 13.0},
 	"bloom": {"hero": ANA, "name": "Healing bloom", "cost": 50.0, "radius": 3.5, "time": 6.0, "rate": 12.0},
 }
 const HERO_POWERS := [["slam", "volley"], ["vines", "bloom"]]
@@ -109,6 +109,7 @@ var camp_hold := [false, false]  # campfire: each player holding Space
 var lanterns := 0
 var camp_t := 0.0
 var events: Array = []       # fx for both screens, drained by the host every tick
+var god := false             # dev mode: the heroes take no damage
 var gates: Array = []
 var spawns: Array = []
 var circles: Array = []
@@ -170,6 +171,45 @@ func _campfire(dt: float) -> void:
 		events.append(["lantern", lanterns])
 		if lanterns == LANTERNS:
 			events.append(["constellation"])
+
+
+## Dev mode, for testing: jump to any stage, the boss or the campfire, or bend the rules.
+func dev(cmd: String) -> void:
+	match cmd:
+		"stage1", "stage2", "stage3":
+			stage = clampi(int(cmd.right(1)) - 1, 0, STAGES.size() - 1)
+			bond_used = [false, false]
+			revives_left = REVIVES_PER_GAME
+			start_stage(true)
+		"boss":  # the last stage, straight to its boss wave
+			stage = STAGES.size() - 1
+			start_stage(true)
+			wave = STAGES[stage].waves.size() - 2
+			timer = 1.0
+		"camp":
+			start_campfire()
+		"god":
+			god = not god
+			events.append(["dev", "God mode " + ("ON" if god else "OFF")])
+		"power":
+			for h in heroes:
+				h.meter = METER_MAX
+				h.guard_e = 1.0
+				h.guard_lock = false
+				h.heal_e = 1.0
+				h.heal_lock = false
+			bond_used = [false, false]
+			events.append(["dev", "Full power, bond powers ready again"])
+		"potions":
+			potions += 3
+			events.append(["dev", "+3 potions"])
+		"revive":
+			revives_left = REVIVES_PER_GAME
+			events.append(["dev", "Revive refilled"])
+		"wave":
+			to_spawn.clear()
+			for id in enemies.keys():
+				_damage(id, 1e6, ASH, Vector2.ZERO, 0.0, false, true)
 
 
 ## Start the level again from stage 1.
@@ -289,12 +329,14 @@ func _zones(dt: float) -> void:
 		if z.t <= 0.0:
 			zones.erase(z)
 			continue
-		if z.kind == "vines":  # roots everyone inside (the brute is only slowed) and stings a little
+		if z.kind == "vines":  # holds everyone inside stunned, no damage (the brute is only slowed)
 			for id in enemies.keys():
 				var e: Dictionary = enemies[id]
 				if e.pos.distance_to(z.pos) < z.r + KINDS[e.kind].radius:
 					e.root = 0.2
-					_damage(id, POWERS.vines.dps * dt, z.by, Vector2.ZERO, 0.0, false, true)
+					if not KINDS[e.kind].get("boss", false):
+						e.stun = maxf(e.stun, 0.2)
+						e.wind = 0.0
 		else:
 			for h in heroes:
 				if not h.down and h.pos.distance_to(z.pos) < z.r and h.hp < h.max:
@@ -759,7 +801,7 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 
 func _hurt(i: int, amount: float) -> void:
 	var h: Dictionary = heroes[i]
-	if h.down:
+	if h.down or god:
 		return
 	if h.shell:  # inside the diamond shell nothing gets through
 		return
