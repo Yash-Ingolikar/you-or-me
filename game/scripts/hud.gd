@@ -10,7 +10,10 @@ const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
 	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg",
 	"slam": "res://assets/ui/slam.svg", "volley": "res://assets/ui/volley.svg",
-	"vines": "res://assets/ui/vines.svg", "bloom": "res://assets/ui/bloom.svg"}
+	"vines": "res://assets/ui/vines.svg", "bloom": "res://assets/ui/bloom.svg",
+	"rage": "res://assets/ui/rage.svg", "shell": "res://assets/ui/shell.svg"}
+## bond power per hero: icon, name, colour (B, once per level, when the partner is under 20%)
+const BOND := [["rage", "Rage", Color(1.0, 0.45, 0.2)], ["shell", "Diamond shell", Color(0.6, 0.92, 1.0)]]
 ## right-click ability per hero: icon, name, slot colour
 const ABILITY := [["guard", "Guard", Color(0.45, 0.72, 1.0)], ["heal", "Heal Ash", Color(0.4, 1.0, 0.6)]]
 const PANEL := Color(0.07, 0.08, 0.11, 0.72)
@@ -33,7 +36,9 @@ var potion := {}
 var powers: Array = []       # the R and F tiles
 var meter_bar: ProgressBar
 var meter_word: Label
-var guard_bar: ProgressBar
+var guard_bar: ProgressBar    # the right-click ability's energy (guard or heal)
+var bond_tile := {}
+var hero_i := 0
 var tips: PanelContainer
 var tips_box: VBoxContainer
 var tips_word: Label
@@ -387,12 +392,11 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> vo
 	ability = _slot(ICONS[ab[0]], "RMB", ab[1] + " (hold)", false, ab[2])
 	ability_held = false
 	slots_box.add_child(ability.root)
-	guard_bar = null
-	if hero == 0:  # the guard's energy, under its icon
-		guard_bar = _bar(Color(0.45, 0.72, 1.0), Color(0, 0, 0, 0.65))
-		guard_bar.custom_minimum_size = Vector2(46, 5)
-		ability.holder.add_child(guard_bar)
-		guard_bar.position = Vector2(4, 50)
+	hero_i = hero
+	guard_bar = _bar(ab[2], Color(0, 0, 0, 0.65))  # the guard's or heal's energy, under its icon
+	guard_bar.custom_minimum_size = Vector2(46, 5)
+	ability.holder.add_child(guard_bar)
+	guard_bar.position = Vector2(4, 50)
 	powers.clear()
 	for j in 2:
 		var key: String = Combat.HERO_POWERS[hero][j]
@@ -401,6 +405,11 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> vo
 		p.img.modulate.a = 0.35
 		slots_box.add_child(p.root)
 		powers.append(p)
+	var bd: Array = BOND[hero]
+	bond_tile = _slot(ICONS[bd[0]], "B", bd[1], false, bd[2])
+	bond_tile["state"] = ""
+	bond_tile.img.modulate.a = 0.3
+	slots_box.add_child(bond_tile.root)
 	_divider()
 	potion = _slot(ICONS.potion, "Q" if hero == 1 else "", "Potion" if hero == 1 else "Potions (Ana)", false, GOLD)
 	slots_box.add_child(potion.root)
@@ -498,16 +507,19 @@ func _tips(hero: int) -> void:
 	var rows := [[["W", "A", "S", "D"], "Move"], [["Mouse"], "Aim"], [["LMB"], "Attack with the chosen weapon"]]
 	if hero == 0:
 		rows += [[["1", "2", "Wheel"], "Switch weapon (stick: cone in front, stones: the circle)"],
+			[["LMB"], "Keep clicking the stick: swing, backhand, then a wide heavy SMASH"],
 			[["RMB"], "Hold to guard (3 s): half damage, pulls enemies off Ana"],
 			[["R"], "Ground slam: knocks down everyone near you"],
 			[["F"], "Stone volley: 7 stones rain on where you aim"],
+			[["B"], "Rage (once per level, when Ana is under 20%): hit harder, run faster"],
 			[[], "Only Ana drinks potions; they heal you both"]]
 	else:
-		rows += [[["RMB"], "Hold near Ash to heal him (green circle)"],
+		rows += [[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
-			[["E"], "Hold beside Ash to revive him when he is down"],
+			[["E"], "Hold beside Ash to revive him: costs 1 potion"],
 			[["R"], "Vine trap: roots enemies where you aim"],
-			[["F"], "Healing bloom: a flower circle that heals you both"]]
+			[["F"], "Healing bloom: a flower circle that heals you both"],
+			[["B"], "Diamond shell (once per level, when Ash is under 20%): heals him full"]]
 	rows += [[[], "Hits, combos and kills fill the power meter; a power costs half"],
 		[[], "Left and right click don't work together"],
 		[[], "Bottle over an enemy: it drops a potion for either of you"],
@@ -608,9 +620,19 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 			p.ready = ready
 			p.frame.add_theme_stylebox_override("panel", _slot_box(ready, p.accent))
 			p.img.modulate.a = 1.0 if ready else 0.35
-	if guard_bar and snap.size() > 20:
-		guard_bar.value = float(snap[19])
-		guard_bar.modulate = Color(1, 0.45, 0.4) if bool(snap[20]) else Color.WHITE
+	if guard_bar and snap.size() > 26:
+		var k := 19 if me == 0 else 25
+		guard_bar.value = float(snap[k])
+		guard_bar.modulate = Color(1, 0.45, 0.4) if bool(snap[k + 1]) else Color.WHITE
+	if not bond_tile.is_empty() and snap.size() > 24:
+		var mate_hp := float(snap[3 + (1 - me)])
+		var bst: String = "used" if bool(snap[23 + me]) else ("ready" if mate_hp < max_hp[1 - me] * Combat.BOND_BELOW \
+			and not bool(snap[5 + me]) and not bool(snap[6 - me]) else "wait")
+		if bst != bond_tile.state:
+			bond_tile.state = bst
+			bond_tile.frame.add_theme_stylebox_override("panel", _slot_box(bst == "ready", bond_tile.accent))
+			bond_tile.label.text = "Used" if bst == "used" else BOND[me][1]
+		bond_tile.img.modulate.a = (0.75 + 0.25 * sin(Time.get_ticks_msec() / 120.0)) if bst == "ready" else (0.15 if bst == "used" else 0.3)
 	if not potion.is_empty():
 		var n := int(snap[2])
 		potion.count.text = "x%d" % n

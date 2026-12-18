@@ -7,6 +7,7 @@ extends Node3D
 ## Build 5: aim guides on the ground, enemy wind-ups you can dodge, hit flashes and numbers, new HUD.
 ## Build 7: the whole Cubbon Park level: 3 stages, stray dog packs, the gardener brute mini-boss.
 ## Build 8: powers on R and F from a meter, Ash's guard cocoon (3 s, then it breaks), healing effects.
+## Build 9: Ash's 3-hit stick combo with a lunge and swing trails; bond powers on B (rage, diamond shell).
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
@@ -21,6 +22,8 @@ const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death"]
 const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
 	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1]]
 const LOOPED := ["Run", "Walk", "Idle"]
+const STICK_CLIPS := ["Sword_Attack", "Punch_Cross", "OverhandThrow"]  # swing, backhand, overhead smash
+const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross"]
 const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines": "Spell_Simple_Shoot", "bloom": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
 const HERO_WEAPONS := [["stick", "stones"], ["cards"]]
 const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards"}
@@ -60,6 +63,7 @@ var guard_on := false
 var advancing := false
 var force_guard := false      # test hooks for stills
 var force_heal := false
+var freeze_trails := false
 var power_cd := 0.0
 var punch := 0.0             # a quick camera push-in when a power fires
 var fx_mat: ShaderMaterial   # fx_ring.gdshader: heal range, bloom, vines, shock rings
@@ -69,7 +73,15 @@ var heal_plus: CPUParticles3D
 var tether: MeshInstance3D
 var tether_mat: StandardMaterial3D
 var plus_mat: StandardMaterial3D
-var heal_acc := 0.0       # between stages: keep the heroes where they are
+var heal_acc := 0.0
+var lunge_v := Vector2.ZERO  # Ash steps into each swing
+var lunge_t := 0.0
+var trails: Array = []       # stick swing arcs: {i, dir, step, t}
+var trail: MeshInstance3D
+var shell_mesh: MeshInstance3D
+var rage_parts: CPUParticles3D
+var rage_ring: MeshInstance3D
+var bond_hint := false       # between stages: keep the heroes where they are
 var revive_on := false
 var curse := -1.0
 var quality := "low"
@@ -194,6 +206,7 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"guard_on": combat.set_guard(i, true)
 		"power0": combat.power(i, 0, dir)
 		"power1": combat.power(i, 1, dir)
+		"bond": combat.bond(i)
 		"guard_off": combat.set_guard(i, false)
 		"revive_on": combat.set_revive(i, true)
 		"revive_off": combat.set_revive(i, false)
@@ -283,6 +296,9 @@ func _local_hero(delta: float) -> void:
 			_send_act("drink")
 		if ai.power >= 0 and power_cd <= 0.0:
 			_use_power(ai.power, ai.aim)
+		if _bond_ready(i) and power_cd <= 0.0:
+			power_cd = 1.0
+			_send_act("bond")
 	elif not typing:
 		if Input.is_key_pressed(KEY_W): dir.z -= 1
 		if Input.is_key_pressed(KEY_S): dir.z += 1
@@ -298,6 +314,8 @@ func _local_hero(delta: float) -> void:
 	if _down(i) or (snap.size() and snap[0] != "fight"):
 		dir = Vector3.ZERO
 		fire = false
+	if i == Combat.ANA and snap.size() > 22 and bool(snap[22]):
+		dir = Vector3.ZERO  # inside the diamond shell
 	if want_heal != heal_on:
 		heal_on = want_heal
 		_send_act("heal_on" if heal_on else "heal_off")
@@ -311,16 +329,25 @@ func _local_hero(delta: float) -> void:
 		revive_on = want_revive
 		_send_act("revive_on" if revive_on else "revive_off")
 	aim_vec = aim
-	var attacking: bool = anims[i].busy(WEAPON_CLIPS.values())
+	var attacking: bool = anims[i].busy(ATTACK_CLIPS)
 	var speed := HERO_SPEED * (0.55 if heal_on or guard_on else 1.0) * (0.7 if attacking else 1.0)
+	if i == Combat.ASH and snap.size() > 21 and float(snap[21]) > 0.0:
+		speed *= Combat.RAGE.speed
 	var weapon: String = HERO_WEAPONS[i][mini(weapon_i, HERO_WEAPONS[i].size() - 1)]
 	if guard_on or heal_on:
 		fire = false
 	if fire and cool <= 0.0 and aim.length() > 0.1:
 		cool = Combat.WEAPONS[weapon].cool
 		face_t[i] = 0.45
-		anims[i].act(WEAPON_CLIPS[weapon])
+		var clip: String = WEAPON_CLIPS[weapon]
 		_send_act(weapon, aim)
+		if weapon == "stick" and not is_client():  # the host knows which swing of the combo it was
+			var step: int = combat.heroes[i].swing
+			cool = maxf(combat.heroes[i].cool, 0.05)
+			clip = STICK_CLIPS[step]
+			lunge_v = aim.normalized() * (8.0 if step == 2 else 4.5)
+			lunge_t = 0.1
+		anims[i].act(clip)
 	elif heal_on:
 		anims[i].act("Spell_Simple_Shoot", false)
 	elif guard_on:
@@ -329,7 +356,14 @@ func _local_hero(delta: float) -> void:
 		anims[i].act("Interact", false)
 	if fire or heal_on or guard_on:
 		face_t[i] = maxf(face_t[i], 0.15)
+	if lunge_t > 0.0 and not _down(i):
+		lunge_t -= delta
+		var lp := Combat.resolve(_flat(h.position) + lunge_v * delta, Combat.HERO_RADIUS, combat.circles, combat.boxes, combat.play)
+		h.position = Vector3(lp.x, 0, lp.y)
 	_move_hero(i, dir, aim, speed, delta, true)
+	if _bond_ready(i) and not bond_hint and not autoplay:
+		bond_hint = true
+		_say(("Ana is in danger!  Press B: RAGE" if i == Combat.ASH else "Ash is in danger!  Press B: DIAMOND SHELL"), 3.5)
 
 
 ## Move a hero, keep it facing where it attacks (else where it walks), and set its legs.
@@ -379,6 +413,8 @@ func _partner_hero(delta: float) -> void:
 	combat.set_revive(i, ai.revive)
 	if ai.drink:
 		combat.drink(i)
+	if _bond_ready(i):
+		combat.bond(i)
 	if ai.power >= 0 and combat.heroes[i].meter >= Combat.POWERS[Combat.HERO_POWERS[i][ai.power]].cost:
 		anims[i].act(POWER_CLIPS[Combat.HERO_POWERS[i][ai.power]])
 		face_t[i] = 0.45
@@ -449,7 +485,30 @@ func _ai(i: int) -> Dictionary:
 	if me_p.distance_to(goal) > keep:
 		var d2 := (goal - me_p).normalized()
 		out.move = Vector3(d2.x, 0, d2.y)
+	# step out of red markers (sideways out of a charge lane), and Ana keeps clear of the brute
+	var dodge := Vector2.ZERO
+	for v in enemy_views.values():
+		var away: Vector2 = me_p - v.pos
+		if v.wind_t > 0.0 and away.length() < v.marker.scale.x + 1.0:
+			if v.get("cone", 0.0) > 0.9:
+				var side: Vector2 = v.wdir.orthogonal()
+				dodge += side * (1.0 if side.dot(away) >= 0.0 else -1.0)
+			else:
+				dodge += away.normalized()
+		if v.kind == Combat.BRUTE and i == Combat.ANA and away.length() < 5.0:
+			dodge += away.normalized() * 0.7
+	if dodge != Vector2.ZERO:
+		dodge = dodge.normalized()
+		out.move = Vector3(dodge.x, 0, dodge.y)
+		out.heal = false
 	return out
+
+
+## The bond power is ready for hero i: not used this level, and the partner is under 20% but up.
+func _bond_ready(i: int) -> bool:
+	if snap.size() < 25 or snap[0] != "fight" or bool(snap[23 + i]) or _down(i) or _down(1 - i):
+		return false
+	return float(snap[3 + (1 - i)]) < Combat.HERO_HP[1 - i] * Combat.BOND_BELOW
 
 
 func _meter(i: int) -> float:
@@ -624,8 +683,15 @@ func _fx(ev: Array) -> void:
 		"hit":
 			var v: Dictionary = enemy_views.get(ev[1], {})
 			if not v.is_empty():
-				_puff(v.node.position + Vector3(0, 1.1, 0), Color(1, 0.9, 0.7), 6, 0.25)
+				var big: bool = ev.size() > 2 and float(ev[2]) >= 60.0
+				_puff(v.node.position + Vector3(0, 1.1, 0), Color(1, 0.9, 0.7), 16 if big else 6, 0.3 if big else 0.25)
 				_flash(v.flash, Color(1, 1, 1, 0.75))
+				if ev.size() > 2 and float(ev[2]) >= 30.0:  # hit-stop: the enemy freezes for a blink
+					var ap: AnimationPlayer = v.ap
+					ap.speed_scale = 0.0
+					get_tree().create_timer(0.09 if big else 0.06).timeout.connect(func(): ap.speed_scale = 1.0)
+				if big:
+					shake = maxf(shake, 0.1)
 				if ev.size() > 2:
 					_number(v.node.position + Vector3(0, 2.0, 0), int(ev[2]), Color(1, 0.95, 0.75))
 		"windup":
@@ -639,6 +705,8 @@ func _fx(ev: Array) -> void:
 				v.marker.set_instance_shader_parameter("fill", 0.05)
 				var cone: float = float(ev[6]) if ev.size() > 6 else Combat.STRIKE_COS
 				v.marker.set_instance_shader_parameter("cone_cos", cone)
+				v["cone"] = cone
+				v["wdir"] = Vector2(ev[4], ev[5])
 				v.marker.visible = true
 				if cone < 0.9:  # a hit or a slam (a charge just stands and stares down its lane)
 					var clip: String = ENEMY_CLIPS[v.kind][1]
@@ -655,6 +723,24 @@ func _fx(ev: Array) -> void:
 			shake = maxf(shake, 0.3)
 		"boss":
 			_say("The gardener brute! Watch for his slam and his charge", 3.5)
+		"swing":
+			trails.append({"i": int(ev[1]), "dir": Vector2(ev[2], ev[3]), "step": int(ev[4]) if ev.size() > 4 else 0, "t": 0.0})
+			if ev.size() > 4 and int(ev[4]) == 2:  # the heavy smash
+				var hp3: Vector3 = heroes[ev[1]].position + Vector3(ev[2], 0, ev[3]) * 1.4
+				_zone(3.0, hp3, 2.2, 0.35, Color(1.0, 0.75, 0.4, 0.9), Color.WHITE, true)
+				_puff(hp3 + Vector3(0, 0.2, 0), Color(0.6, 0.5, 0.38), 14, 0.5)
+				shake = maxf(shake, 0.16)
+		"bond":
+			var bi: int = ev[1]
+			_pop(heroes[bi].position + Vector3(0, 2.5, 0), "RAGE!" if ev[2] == "rage" else "Diamond shell!",
+				Color(1.0, 0.45, 0.2) if ev[2] == "rage" else Color(0.6, 0.95, 1.0), 80)
+			_puff(heroes[bi].position + Vector3(0, 1.0, 0), Color(1.0, 0.4, 0.15) if ev[2] == "rage" else Color(0.7, 0.95, 1.0), 50, 0.8)
+			punch = 1.0
+			shake = maxf(shake, 0.25)
+		"bond_end":
+			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(0.7, 0.95, 1.0) if ev[1] == Combat.ANA else Color(1.0, 0.5, 0.2), 30, 0.6)
+		"heal_dry":
+			_pop(heroes[Combat.ANA].position + Vector3(0, 2.3, 0), "Heal empty", Color(0.7, 0.9, 0.75), 46)
 		"summon":
 			_say("The gardener whistles... his dogs come running!", 2.0)
 		"guard_break":
@@ -709,7 +795,7 @@ func _fx(ev: Array) -> void:
 			if hi == me():
 				shake = 0.18
 				hud.hurt()
-			if not anims[hi].busy(WEAPON_CLIPS.values()):
+			if not anims[hi].busy(ATTACK_CLIPS):
 				anims[hi].act("Hit_Chest")
 		"down":
 			_say("%s is down!" % NAMES[ev[1]] + ("  Ana: hold E beside him" if ev[1] == 0 else ""), 3.0)
@@ -731,6 +817,7 @@ func _fx(ev: Array) -> void:
 		"failed":
 			_say("Ana fell. Restarting the stage...", 3.5)
 		"reset":
+			bond_hint = false
 			if not advancing:  # a new level or a failed stage starts at the gate; the next stage goes on from here
 				var i := me()
 				heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
@@ -871,6 +958,30 @@ func _build_aim() -> void:
 	cocoon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cocoon.visible = false
 	add_child(cocoon)
+	shell_mesh = MeshInstance3D.new()  # Ana's diamond shell: a faceted crystal
+	var gem := SphereMesh.new()
+	gem.radius = 0.72
+	gem.height = 1.9
+	gem.radial_segments = 7
+	gem.rings = 3
+	shell_mesh.mesh = gem
+	var sm := ShaderMaterial.new()
+	sm.shader = load("res://shaders/cocoon.gdshader")
+	sm.set_shader_parameter("tint", Color(0.75, 0.95, 1.0))
+	shell_mesh.material_override = sm
+	shell_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shell_mesh.visible = false
+	add_child(shell_mesh)
+	rage_parts = _ring_parts(meshes.bit, 40, 0.5, 2.2, Color(2.4, 0.7, 0.15))  # flames off a raging Ash
+	add_child(rage_parts)
+	rage_ring = _fx_plane(3.0, Color(1.0, 0.35, 0.1, 0.8), Color.WHITE)
+	rage_ring.scale = Vector3(1.2, 1, 1.2)
+	rage_ring.visible = false
+	add_child(rage_ring)
+	trail = MeshInstance3D.new()
+	trail.mesh = ImmediateMesh.new()
+	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trail)
 	aim.pull = _marker(Color(0.45, 0.72, 1.0, 0.35), -1.0, 0.012)  # how far his guard pulls enemies
 	aim.pull.scale = Vector3(Combat.GUARD_PULL, 1, Combat.GUARD_PULL)
 	aim.revive = _marker(Color(1.0, 0.82, 0.4, 0.8), -1.0, 0.0)
@@ -949,11 +1060,23 @@ func _draw_fx(delta: float) -> void:
 	var healing: bool = snap.size() > 16 and bool(snap[16])
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
+	var shell: bool = snap.size() > 22 and bool(snap[22])
+	var shell_heal: bool = shell and float(snap[3]) < Combat.HERO_HP[0] and not _down(Combat.ASH)
+	shell_mesh.visible = shell
+	if shell:
+		shell_mesh.position = ana + Vector3(0, 0.9, 0)
+		shell_mesh.rotation.y += delta * 0.6
+	var raging: bool = snap.size() > 21 and float(snap[21]) > 0.0
+	rage_parts.position = ash
+	rage_parts.emitting = raging
+	rage_ring.visible = raging
+	rage_ring.position = ash + Vector3(0, 0.06, 0)
+	_draw_trails(delta)
 	heal_plus.position = ash
-	heal_plus.emitting = healing
+	heal_plus.emitting = healing or shell_heal
 	var im: ImmediateMesh = tether.mesh
 	im.clear_surfaces()
-	if healing:  # a glowing green link from Ana's hands to Ash
+	if healing or shell_heal:  # a glowing link from Ana's hands to Ash (green heal, white-blue shell)
 		var t := Time.get_ticks_msec() / 1000.0
 		var a := ana + Vector3(0, 1.15, 0)
 		var b := ash + Vector3(0, 1.0, 0)
@@ -962,6 +1085,8 @@ func _draw_fx(delta: float) -> void:
 		for pass_i in 2:
 			var w := 0.2 if pass_i == 0 else 0.06
 			var c := Color(0.2, 1.4, 0.5, 0.35) if pass_i == 0 else Color(0.5, 2.6, 0.9, 1.0)
+			if shell_heal:
+				c = Color(0.5, 1.2, 1.6, 0.35) if pass_i == 0 else Color(1.6, 2.4, 2.8, 1.0)
 			im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, tether_mat)
 			for k in 25:
 				var f := k / 24.0
@@ -973,7 +1098,7 @@ func _draw_fx(delta: float) -> void:
 				im.surface_add_vertex(p + side * w - Vector3(0, w * 0.5, 0))
 			im.surface_end()
 		heal_acc += Combat.HEAL_RATE * delta
-		if heal_acc >= Combat.HEAL_RATE:
+		if heal_acc >= Combat.HEAL_RATE and healing:
 			heal_acc = 0.0
 			_pop(ash + Vector3(0, 2.0, 0), "+%d" % int(Combat.HEAL_RATE), Color(0.45, 1.0, 0.55), 56)
 	else:
@@ -997,6 +1122,40 @@ func _draw_fx(delta: float) -> void:
 			if z.parts:
 				z.parts.queue_free()
 			zones.erase(z)
+
+
+## Stick swings leave a bright arc that sweeps across and fades (the smash: wider, warmer).
+func _draw_trails(delta: float) -> void:
+	var im: ImmediateMesh = trail.mesh
+	im.clear_surfaces()
+	for tr in trails.duplicate():
+		tr.t = minf(tr.t + delta, 0.09) if freeze_trails else tr.t + delta
+		if tr.t > 0.26:
+			trails.erase(tr)
+			continue
+		var sc: Dictionary = Combat.STICK_COMBO[tr.step]
+		var span: float = acos(clampf(sc.arc, -1.0, 1.0))
+		var heavy: bool = tr.step == 2
+		var a0: float = atan2(tr.dir.x, tr.dir.y)
+		var prog: float = minf(1.0, tr.t / 0.08)
+		var fade: float = 1.0 - tr.t / 0.26
+		var c := Color(2.4, 1.4, 0.6) if heavy else Color(1.8, 1.7, 1.5)
+		var from: float = -span if tr.step != 1 else span  # the backhand sweeps the other way
+		var to: float = -from
+		var centre: Vector3 = heroes[tr.i].position + Vector3(0, 0.8 if not heavy else 0.4, 0)
+		var r_in := 0.6
+		var r_out: float = sc.reach
+		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, tether_mat)
+		for k in 21:
+			var f := k / 20.0
+			var th: float = a0 + lerpf(from, lerpf(from, to, prog), f)
+			var d := Vector3(sin(th), 0, cos(th))
+			var alpha: float = (0.15 + 0.85 * f) * fade * (0.8 if heavy else 0.6)
+			im.surface_set_color(Color(c, 0.0))
+			im.surface_add_vertex(centre + d * r_in)
+			im.surface_set_color(Color(c, alpha))
+			im.surface_add_vertex(centre + d * r_out)
+		im.surface_end()
 
 
 func _fx_plane(style: float, c1: Color, c2: Color) -> MeshInstance3D:
@@ -1147,6 +1306,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not is_client() and combat.state == "clear":
 				combat.reset()
 		KEY_H: hud.toggle_tips()
+		KEY_B:
+			if _bond_ready(me()):
+				_send_act("bond")
+			else:
+				_say("Bond power: when %s is under 20%% health, once per level" % NAMES[other()], 2.0)
 		KEY_R: _use_power(0, aim_vec)
 		KEY_F: _use_power(1, aim_vec)
 		KEY_F1: set_quality("high" if quality == "low" else "low")
@@ -1419,6 +1583,19 @@ func _shoot(path: String) -> void:
 	if "--shot-guard" in args:
 		force_guard = true
 		await get_tree().create_timer(0.6).timeout
+	if "--shot-bond" in args:  # rage and the diamond shell at once, for a picture
+		combat.heroes[Combat.ANA].hp = 15.0
+		combat.bond(Combat.ASH)
+		combat.heroes[Combat.ASH].hp = 25.0
+		combat.bond(Combat.ANA)
+		combat.heroes[Combat.ANA].hp = 80.0
+		await get_tree().create_timer(1.0).timeout
+		freeze_trails = true
+		combat.heroes[Combat.ASH].cool = 0.0
+		combat.heroes[Combat.ASH].swing = 1
+		combat.heroes[Combat.ASH].swing_t = 1.0
+		combat.act(Combat.ASH, "stick", aim_vec if aim_vec.length() > 0.1 else Vector2(0, -1))
+		await get_tree().process_frame
 	if "--shot-fx" in args:  # healing link, a bloom and a vine trap, all at once, for a picture
 		autoplay = false
 		combat.heroes[Combat.ASH].hp = 80.0

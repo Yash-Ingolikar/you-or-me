@@ -27,7 +27,7 @@ const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
 ## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
 const WEAPONS := {
 	# the stick out-reaches every Cubbon enemy by about a metre, swings wide and knocks back
-	"stick": {"hero": ASH, "dmg": 42.0, "cool": 0.5, "reach": 2.5, "arc": 0.1, "stun": 0.45, "knock": 1.0},  # arc: min cos of the swing
+	"stick": {"hero": ASH, "dmg": 36.0, "cool": 0.36, "reach": 2.5, "arc": 0.1, "stun": 0.45, "knock": 1.0},  # arc: min cos of the swing
 	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.75, "range": 12.0, "lob": true, "splash": 1.1, "stun": 0.2},
 	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0, "stun": 0.0},
 }
@@ -62,9 +62,22 @@ const POWERS := {
 	"bloom": {"hero": ANA, "name": "Healing bloom", "cost": 50.0, "radius": 3.5, "time": 6.0, "rate": 12.0},
 }
 const HERO_POWERS := [["slam", "volley"], ["vines", "bloom"]]
-const METER_GAIN := {"stick": 0.6, "stones": 0.6, "cards": 0.22}  # per hit, a little more in a combo
-const METER_KILL := 1.5
-const METER_HEAL := 0.08       # per hp Ana heals
+const METER_GAIN := {"stick": 1.2, "stones": 1.2, "cards": 0.45}  # per hit, a little more in a combo (x2 in build 9)
+const METER_KILL := 3.0
+const METER_HEAL := 0.16       # per hp Ana heals
+const HEAL_TIME := 4.0         # Ana's heal runs dry after 4 s of healing...
+const HEAL_RECHARGE := 1.0 / 7.0  # ...and must refill (7 s) before it works again
+## Ash's stick is a 3-hit combo: two quick swings, then a wide heavy smash (keep clicking).
+const STICK_COMBO := [
+	{"dmg": 36.0, "reach": 2.5, "arc": 0.1, "knock": 1.0, "stun": 0.45, "cool": 0.36},
+	{"dmg": 40.0, "reach": 2.5, "arc": 0.1, "knock": 1.2, "stun": 0.45, "cool": 0.36},
+	{"dmg": 72.0, "reach": 3.0, "arc": -0.35, "knock": 2.6, "stun": 1.0, "cool": 0.7},
+]
+const COMBO_WINDOW := 0.6      # after a swing's cooldown, this long to keep the combo going
+## Secret bond powers (plan doc), once per level each, when the partner is under 20%.
+const BOND_BELOW := 0.2
+const RAGE := {"time": 15.0, "dmg": 1.6, "speed": 1.3, "taken": 0.6, "heal": 40.0}  # Ash, for Ana
+const SHELL := {"heal_time": 3.0, "after": 10.0, "dmg": 0.3}  # Ana, for Ash: heals him full, breaks 10 s later
 const STAGE_GAP := 5.0
 const PICKUP_RANGE := 1.2
 const END_DELAY := 4.0
@@ -87,6 +100,7 @@ var pack_left := 4
 var state := "fight"         # fight | stage_clear | clear | failed
 var kills := 0
 var contribution := [0.0, 0.0]
+var bond_used := [false, false]  # once per level each
 var events: Array = []       # fx for both screens, drained by the host every tick
 var gates: Array = []
 var spawns: Array = []
@@ -115,6 +129,7 @@ func setup(gate_points: Array, hero_spawns: Array, colliders: Dictionary, play_h
 ## Start the level again from stage 1.
 func reset() -> void:
 	stage = 0
+	bond_used = [false, false]
 	stage_potions = 1
 	start_stage(true)
 
@@ -126,7 +141,9 @@ func start_stage(fresh_heroes: bool) -> void:
 		for i in 2:
 			heroes.append({"pos": spawns[i], "hp": HERO_HP[i], "max": HERO_HP[i], "down": false,
 				"heal": false, "revive_t": 0.0, "cool": 0.0, "reviving": false, "guard": false, "guard_want": false,
-				"guard_e": 1.0, "guard_lock": false, "healing": false, "meter": 0.0, "combo": 0, "combo_t": 0.0})
+				"guard_e": 1.0, "guard_lock": false, "healing": false, "meter": 0.0, "combo": 0, "combo_t": 0.0,
+				"heal_want": false, "heal_e": 1.0, "heal_lock": false, "swing": 0, "swing_t": 0.0,
+				"rage_t": 0.0, "shell": false, "shell_t": -1.0})
 	enemies.clear()
 	shots.clear()
 	zones.clear()
@@ -146,7 +163,8 @@ func start_stage(fresh_heroes: bool) -> void:
 # ---------------------------------------------------------------- inputs from the two players
 
 func set_hero_pos(i: int, pos: Vector2) -> void:
-	heroes[i].pos = pos
+	if not heroes[i].shell:  # Ana can't move inside her diamond shell
+		heroes[i].pos = pos
 
 
 ## aim: from the hero to where the player points (its length sets how far a lobbed stone flies).
@@ -159,12 +177,17 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 	var dir := aim.normalized()
 	h.cool = w.cool
 	if weapon == "stick":
-		events.append(["swing", i, dir.x, dir.y])
-		for id in enemies:
+		var step: int = (h.swing + 1) % STICK_COMBO.size() if h.swing_t > 0.0 else 0
+		var sc: Dictionary = STICK_COMBO[step]
+		h.swing = step
+		h.cool = sc.cool
+		h.swing_t = sc.cool + COMBO_WINDOW
+		events.append(["swing", i, dir.x, dir.y, step])
+		for id in enemies.keys():
 			var e: Dictionary = enemies[id]
 			var to: Vector2 = e.pos - h.pos
-			if to.length() < w.reach + KINDS[e.kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > w.arc):
-				_damage(id, w.dmg, i, dir * w.knock * 5.0, w.stun, true, false, "stick")
+			if to.length() < sc.reach + KINDS[e.kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > sc.arc):
+				_damage(id, sc.dmg, i, dir * sc.knock * 5.0, sc.stun, true, false, "stick")
 	elif w.get("lob", false):
 		_lob(i, weapon, h.pos, h.pos + dir * clampf(aim.length(), 1.5, w.range), true)
 	else:
@@ -238,7 +261,49 @@ func _fill(i: int, amount: float) -> void:
 
 
 func set_heal(i: int, on: bool) -> void:
-	heroes[i].heal = on and i == ANA
+	heroes[i].heal_want = on and i == ANA
+	heroes[i].heal = heroes[i].heal_want and not heroes[i].heal_lock and not heroes[i].down and not heroes[i].shell
+
+
+## B: the secret bond power, once per level, when the partner is under 20% (and still up).
+func bond(i: int) -> void:
+	var mate: Dictionary = heroes[1 - i]
+	if state != "fight" or bond_used[i] or heroes[i].down or mate.down or mate.hp >= mate.max * BOND_BELOW:
+		return
+	bond_used[i] = true
+	if i == ASH:  # rage: hits harder, runs faster, takes less, and a burst of health
+		heroes[ASH].rage_t = RAGE.time
+		heroes[ASH].hp = minf(heroes[ASH].max, heroes[ASH].hp + RAGE.heal)
+		events.append(["bond", ASH, "rage"])
+	else:  # diamond shell: Ana can't move or be hurt, Ash heals to full; it breaks 10 s after
+		var n: Dictionary = heroes[ANA]
+		n.shell = true
+		n.shell_t = -1.0
+		n.heal = false
+		events.append(["bond", ANA, "shell"])
+
+
+func _bonds(dt: float) -> void:
+	var a: Dictionary = heroes[ASH]
+	var n: Dictionary = heroes[ANA]
+	if a.rage_t > 0.0:
+		a.rage_t -= dt
+		if a.rage_t <= 0.0:
+			events.append(["bond_end", ASH])
+	if n.shell:
+		if n.shell_t < 0.0:
+			if a.hp < a.max and not a.down:
+				var amount := minf(a.max / SHELL.heal_time * dt, a.max - a.hp)
+				a.hp += amount
+				contribution[ANA] += amount
+			else:
+				n.shell_t = SHELL.after
+		else:
+			n.shell_t -= dt
+			if n.shell_t <= 0.0:
+				n.shell = false
+				n.shell_t = -1.0
+				events.append(["bond_end", ANA])
 
 
 ## Ash's right click: hold to guard (less damage, pulls nearby enemies onto him, can't attack).
@@ -302,10 +367,12 @@ func step(dt: float) -> void:
 		return
 	for h in heroes:
 		h.cool = maxf(0.0, h.cool - dt)
+		h.swing_t -= dt
 		h.combo_t -= dt
 		if h.combo_t <= 0.0:
 			h.combo = 0
 	_guard(dt)
+	_bonds(dt)
 	_waves(dt)
 	_move_enemies(dt)
 	_move_shots(dt)
@@ -557,12 +624,24 @@ func _support(dt: float) -> void:
 	var ash: Dictionary = heroes[ASH]
 	var ana: Dictionary = heroes[ANA]
 	var near: bool = ana.pos.distance_to(ash.pos) < HEAL_RANGE
-	ana.healing = ana.heal and not ana.down and not ash.down and near and ash.hp < ash.max
+	ana.heal = ana.heal_want and not ana.heal_lock and not ana.down and not ana.shell
+	ana.healing = ana.heal and not ash.down and near and ash.hp < ash.max
 	if ana.healing:
 		var amount := minf(HEAL_RATE * dt, ash.max - ash.hp)
 		ash.hp += amount
 		contribution[ANA] += amount
 		_fill(ANA, amount * METER_HEAL)
+		ana.heal_e -= dt / HEAL_TIME
+		if ana.heal_e <= 0.0:  # dry: it has to refill completely before it works again
+			ana.heal_e = 0.0
+			ana.heal_lock = true
+			ana.heal = false
+			ana.healing = false
+			events.append(["heal_dry", ANA])
+	else:
+		ana.heal_e = minf(1.0, ana.heal_e + dt * HEAL_RECHARGE)
+		if ana.heal_lock and ana.heal_e >= 1.0:
+			ana.heal_lock = false
 	if ash.down and ana.reviving and potions > 0 and ana.pos.distance_to(ash.pos) < REVIVE_RANGE:
 		ana.revive_t += dt
 		if ana.revive_t >= REVIVE_TIME:
@@ -590,8 +669,12 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 	if not enemies.has(id):
 		return
 	var e: Dictionary = enemies[id]
-	e.hp -= amount
 	var h: Dictionary = heroes[by]
+	if h.rage_t > 0.0:
+		amount *= RAGE.dmg
+	if h.shell:
+		amount *= SHELL.dmg
+	e.hp -= amount
 	if fill:
 		h.combo = h.combo + 1 if h.combo_t > 0.0 else 1
 		h.combo_t = 1.6
@@ -612,8 +695,8 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 		if fill:
 			_fill(by, METER_KILL)
 		events.append(["die", id, e.kind, e.pos.x, e.pos.y])
-		# carriers always drop; plus a safety potion when Ash is down and there is none to revive him with
-		if e.get("carrier", false) or (heroes[ASH].down and potions == 0 and pickups.is_empty()):
+		# only carriers drop (build 9: no free potion while Ash is down; a revive has to be earned)
+		if e.get("carrier", false):
 			var pid := _id()
 			pickups[pid] = e.pos
 			events.append(["drop", pid])
@@ -623,8 +706,12 @@ func _hurt(i: int, amount: float) -> void:
 	var h: Dictionary = heroes[i]
 	if h.down:
 		return
+	if h.shell:  # inside the diamond shell nothing gets through
+		return
 	if i == ASH and h.guard:
 		amount *= GUARD_TAKEN
+	if h.rage_t > 0.0:
+		amount *= RAGE.taken
 	h.hp = maxf(0.0, h.hp - amount)
 	events.append(["hurt", i, amount])
 	if h.hp <= 0.0:
@@ -676,4 +763,5 @@ func snapshot() -> Array:
 	return [state, wave, potions, heroes[ASH].hp, heroes[ANA].hp, heroes[ASH].down, heroes[ANA].down,
 		heroes[ANA].revive_t / REVIVE_TIME, es, ps, kills, contribution[ASH], contribution[ANA],
 		stage, STAGES[stage].waves.size(), heroes[ASH].guard, heroes[ANA].healing,
-		heroes[ASH].meter, heroes[ANA].meter, heroes[ASH].guard_e, heroes[ASH].guard_lock]
+		heroes[ASH].meter, heroes[ANA].meter, heroes[ASH].guard_e, heroes[ASH].guard_lock,
+		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock]

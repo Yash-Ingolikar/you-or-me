@@ -201,6 +201,83 @@ func _init() -> void:
 		c.step(0.05)
 	check(c.heroes[0].hp > 55.0 and c.heroes[1].hp > 55.0, "the healing bloom heals both heroes inside it")
 
+	# 1g. Ana's heal runs dry after 4 s of healing, then refills before it works again
+	c = fresh()
+	c.timer = 99.0
+	c.heroes[0].hp = 10.0
+	c.set_hero_pos(1, c.heroes[0].pos + Vector2(1, 0))
+	c.set_heal(1, true)
+	for f in 90:
+		c.step(0.05)
+	check(c.heroes[1].heal_lock and not c.heroes[1].healing, "the heal runs dry after about 4 s")
+	check(absf(c.heroes[0].hp - (10.0 + Combat.HEAL_RATE * Combat.HEAL_TIME)) < Combat.HEAL_RATE * 0.06, "it healed 4 s worth (%.1f)" % c.heroes[0].hp)
+	for f in 150:
+		c.step(0.05)
+	check(c.heroes[1].healing, "after the refill it heals again while held")
+
+	# 1h. no free potion while Ash is down: a revive has to be earned
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	c.potions = 0
+	c._hurt(0, 999)
+	var k1 := c.spawn(Combat.JOGGER, c.heroes[1].pos + Vector2(0, -2))
+	c._damage(k1, 999, 1, Vector2.ZERO, 0.0)
+	check(c.pickups.is_empty(), "killing a plain enemy while Ash is down drops nothing")
+
+	# 1i. Ash's stick: two quick swings, then a wide heavy smash; the combo resets if he waits
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var t1 := c.spawn(Combat.BRUTE, c.heroes[0].pos + Vector2(0, -2.0))
+	c.enemies[t1].wp = false
+	var dealt := []
+	for n in 3:
+		c.heroes[0].cool = 0.0
+		var before: float = c.enemies[t1].hp
+		c.act(0, "stick", Vector2(0, -1))
+		dealt.append(before - c.enemies[t1].hp)
+	check(dealt[2] > dealt[0] * 1.8, "the third hit is a heavy smash (%s)" % str(dealt))
+	var side := c.spawn(Combat.JOGGER, c.heroes[0].pos + Vector2(2.0, 0.6))
+	c.enemies[side].wp = false
+	c.heroes[0].cool = 0.0
+	c.heroes[0].swing = 1
+	c.heroes[0].swing_t = 1.0
+	c.act(0, "stick", Vector2(0, -1))
+	check(not c.enemies.has(side) or c.enemies[side].hp < Combat.KINDS[Combat.JOGGER].hp, "the smash reaches wider, to the side")
+	c.heroes[0].cool = 0.0
+	c.heroes[0].swing_t = 0.0
+	c.act(0, "stick", Vector2(0, -1))
+	check(c.heroes[0].swing == 0, "the combo starts over after a pause")
+
+	# 1j. bond powers: only when the partner is under 20%, once per level
+	c = fresh()
+	c.timer = 99.0
+	c.bond(0)
+	check(c.heroes[0].rage_t == 0.0, "no rage while Ana is fine")
+	c.heroes[1].hp = 15.0
+	c.bond(0)
+	check(c.heroes[0].rage_t > 0.0, "Ash can rage when Ana is under 20%")
+	c.heroes[0].rage_t = 0.0
+	c.bond(0)
+	check(c.heroes[0].rage_t == 0.0, "only once per level")
+	c = fresh()
+	c.timer = 99.0
+	c.heroes[0].hp = 20.0
+	var spot: Vector2 = c.heroes[1].pos
+	c.bond(1)
+	check(c.heroes[1].shell, "Ana's diamond shell when Ash is under 20%")
+	c._hurt(1, 50.0)
+	check(c.heroes[1].hp == Combat.HERO_HP[1], "nothing gets through the shell")
+	c.set_hero_pos(1, spot + Vector2(3, 0))
+	check(c.heroes[1].pos == spot, "Ana can't move inside it")
+	for f in 70:
+		c.step(0.05)
+	check(c.heroes[0].hp == Combat.HERO_HP[0] and c.heroes[1].shell, "Ash is healed to full, the shell holds")
+	for f in 205:
+		c.step(0.05)
+	check(not c.heroes[1].shell, "it breaks 10 s after Ash is full")
+
 	# 1b. no friendly fire: Ana's cards and Ash's stick and stones never hurt a hero
 	c = fresh()
 	c.set_hero_pos(0, c.heroes[1].pos + Vector2(0, -1.0))

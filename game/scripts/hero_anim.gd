@@ -8,7 +8,7 @@ const BASE := ["Idle", "Jog_Fwd", "Death01"]
 ## upper-body actions: [how long they show, play speed]
 const ACTIONS := {
 	"Sword_Attack": [0.6, 2.4], "OverhandThrow": [0.55, 2.4], "Spell_Simple_Shoot": [0.32, 1.6],
-	"Hit_Chest": [0.3, 1.6], "Interact": [0.3, 1.0], "Pistol_Aim_Neutral": [0.3, 1.0],  # last = Ash's guard
+	"Hit_Chest": [0.3, 1.6], "Interact": [0.3, 1.0], "Pistol_Aim_Neutral": [0.3, 1.0], "Punch_Cross": [0.36, 2.2],  # last = Ash's guard
 }
 
 var tree: AnimationTree
