@@ -59,7 +59,7 @@ const WEAPONS := {
 	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.75, "range": 12.0, "lob": true, "splash": 1.1, "stun": 0.2},
 	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0, "stun": 0.0},
 	# Mumbai (level 2 on): tech stolen from the villain's lab
-	"laser": {"hero": ASH, "dmg": 20.0, "cool": 0.32, "range": 14.0, "beam": true, "pierce": 3, "stun": 0.1, "level": 1},
+	"laser": {"hero": ASH, "dmg": 20.0, "cool": 0.32, "range": 14.0, "speed": 40.0, "pierce": 3, "stun": 0.1, "level": 1},
 	"shock": {"hero": ANA, "dmg": 15.0, "cool": 0.7, "range": 9.0, "chain": 3, "hop": 4.5, "stun": 0.35, "level": 1,
 		"pierce_shield": true},  # the spark jumps round riot shields
 }
@@ -327,21 +327,6 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 				_damage(id, sc.dmg, i, dir * sc.knock * 5.0, sc.stun, true, false, "stick")
 	elif w.get("lob", false):
 		_lob(i, weapon, h.pos, h.pos + dir * clampf(aim.length(), 1.5, w.range), true)
-	elif w.get("beam", false):  # the laser: instant, through up to `pierce` enemies in a line
-		var hits := []
-		for id in enemies:
-			var e: Dictionary = enemies[id]
-			var to: Vector2 = e.pos - h.pos
-			var along := to.dot(dir)
-			if along > 0.0 and along < w.range and absf(to.cross(dir)) < 0.45 + KINDS[e.kind].radius:
-				hits.append([along, id])
-		hits.sort_custom(func(a, b): return a[0] < b[0])
-		var end_d: float = w.range
-		if hits.size() >= w.pierce:
-			end_d = hits[w.pierce - 1][0]
-		events.append(["beam", i, h.pos.x, h.pos.y, h.pos.x + dir.x * end_d, h.pos.y + dir.y * end_d])
-		for k in mini(hits.size(), w.pierce):
-			_damage(hits[k][1], w.dmg, i, dir, w.stun, true, false, weapon)
 	elif w.get("chain", 0) > 0:  # the shock: the nearest enemy ahead, then it jumps on to the next ones
 		var first := -1
 		var best := INF
@@ -377,7 +362,8 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 			dmg *= 0.85
 	else:
 		var id := _id()
-		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range})
+		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range,
+			"hit": []})
 		events.append(["shot", id, weapon, h.pos.x, h.pos.y, dir.x, dir.y])
 
 
@@ -935,15 +921,21 @@ func _move_shots(dt: float) -> void:
 				events.append(["splash", s.id, s.to.x, s.to.y])
 			continue
 		var stride: float = w.speed * dt
+		var from: Vector2 = s.pos
 		s.pos += s.dir * stride
 		s.left -= stride
 		var done: bool = s.left <= 0.0
-		for id in enemies:
+		for id in enemies.keys():  # a laser bolt flies on through up to `pierce` enemies
+			if not enemies.has(id) or id in s.hit:
+				continue
 			var e: Dictionary = enemies[id]
-			if e.pos.distance_to(s.pos) < KINDS[e.kind].radius + 0.3:
+			# swept test: a fast bolt can cover more than an enemy's width in one tick
+			if e.pos.distance_to(Geometry2D.get_closest_point_to_segment(e.pos, from, s.pos)) < KINDS[e.kind].radius + 0.3:
+				s.hit.append(id)
 				_damage(id, w.dmg, s.hero, s.dir * 1.2, w.stun, true, false, s.weapon)
-				done = true
-				break
+				if s.hit.size() >= w.get("pierce", 1):
+					done = true
+					break
 		if done:
 			shots.erase(s)
 			events.append(["shot_end", s.id])

@@ -636,6 +636,9 @@ func _init() -> void:
 	var h1: float = c.enemies[l1].hp
 	var h2: float = c.enemies[l2].hp
 	c.act(Combat.ASH, "laser", Vector2(0, -1))
+	check(c.enemies[l1].hp == h1, "the laser is a bolt that travels (no instant hit)")
+	for _k in 8:
+		c.step(0.05)
 	check(c.enemies[l1].hp < h1 and c.enemies[l2].hp < h2, "the laser goes through enemies in a line")
 	c = fresh()
 	c.wave_live = true
@@ -649,6 +652,19 @@ func _init() -> void:
 	c.act(Combat.ANA, "shock", Vector2(0, -1))
 	var zapped := sh.filter(func(id): return c.enemies[id].hp < Combat.KINDS[Combat.COMMUTER].hp).size()
 	check(zapped == 4, "Ana's shock jumps from enemy to enemy (4 hit)")
+
+	# 12. build 15: the save remembers the furthest level, and music folders that are empty stay silent
+	var keep_save := Save.read()
+	Save.write({"furthest": 0, "mute": false})
+	check(Save.reach(1).furthest == 1, "clearing Cubbon opens Mumbai on the title screen")
+	check(Save.reach(0).furthest == 1, "replaying Cubbon does not lock Mumbai again")
+	check(Save.reach(9).furthest == Combat.LEVELS.size() - 1, "the save never points past the last level")
+	Save.set_mute(true)
+	check(Save.read().mute and Save.read().furthest == 1, "music off is remembered with the progress")
+	Save.write(keep_save)
+	var mu := Music.new()
+	check(mu.tracks("no_such_scene").is_empty(), "a scene with no music folder is silent, not an error")
+	mu.free()
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

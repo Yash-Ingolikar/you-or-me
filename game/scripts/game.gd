@@ -97,6 +97,8 @@ var pools := [[], [], [], [], [], [], [], [], []]
 var arena: Node3D
 var arena_level := 0
 var bolt_views: Array = []   # glowing drone bolts, pooled
+var laser_mat: StandardMaterial3D
+var aim_targets: Array = []  # rings under the enemies the laser or the shock will hit
 var lob_views: Array = []    # the IT manager's laptops in the air: {node, marker, from, to, t, dur}
 var cell_views: Array = []   # his spreadsheet storm: {node, mat, pos, half, t, dur}
 var bubble: Label3D          # the IT manager's speech bubble
@@ -108,6 +110,11 @@ var shot_views := {}          # id -> {node, dir, left, speed}
 var pickup_views := {}
 var meshes := {}
 var weapon_i := 0
+var music: Music
+var title_on := false         # the title screen: nothing moves until Play solo, or a partner joins
+var saved := {}               # Save.read(): the furthest level reached, music on/off
+var view_as := -1  # --shot-ana: the host looks through Ana's eyes, for a picture
+var shot_aim := Vector2.ZERO  # --shot-aim: hold the aim still, for a picture
 var cool := 0.0
 var heal_on := false
 var guard_on := false
@@ -210,6 +217,15 @@ func _ready() -> void:
 	net.status_changed.connect(func(t): hud.lobby_status.text = t; _auto_code())
 	_update_slots()
 	net.partner_connected.connect(_on_partner)
+	music = Music.new()
+	music.name = "Music"
+	add_child(music)
+	saved = Save.read()
+	music.set_muted(saved.mute)
+	title_on = OS.get_cmdline_user_args().is_empty() or "--title" in OS.get_cmdline_user_args()
+	if title_on:
+		hud.build_title(saved.furthest, Combat.LEVELS.map(func(lv): return lv.name))
+		hud.start_pressed.connect(_start_from_title)
 	net.partner_left.connect(func(): _say("Your partner left", 3.0))
 	set_quality("low")
 	for arg in OS.get_cmdline_user_args():
@@ -232,7 +248,27 @@ func _ready() -> void:
 			Engine.time_scale = float(arg.trim_prefix("--speed="))
 		elif arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
-	_say("Stage 1: %s" % combat.stages[0].name, 3.0)
+	if not title_on:
+		_say("Stage 1: %s" % combat.stages[0].name, 3.0)
+
+
+## Play solo from the title screen, at the level picked there.
+func _start_from_title(l: int) -> void:
+	if is_client():
+		return
+	_leave_title()
+	if l != arena_level:
+		_go_level(l)
+	combat.reset()
+	_say("%s  ·  Stage 1: %s" % [Combat.LEVELS[l].name, _stages()[0].name], 3.0)
+
+
+func _leave_title() -> void:
+	if not title_on:
+		return
+	title_on = false
+	hud.hide_title()
+	cam_yaw = 0.0
 
 
 # ---------------------------------------------------------------- who is who
@@ -242,6 +278,8 @@ func is_client() -> bool:
 
 
 func me() -> int:
+	if view_as >= 0:  # test pictures only
+		return view_as
 	return Combat.ANA if is_client() else Combat.ASH
 
 
@@ -250,7 +288,12 @@ func other() -> int:
 
 
 func _on_partner() -> void:
+	var pick: int = hud.title_pick
+	var from_title := title_on
+	_leave_title()
 	if not is_client():
+		if from_title and pick != arena_level:  # the host's title pick decides where you start together
+			_go_level(pick)
 		combat.reset()  # start the stage together
 		if "--camp" in OS.get_cmdline_user_args():  # test hook: meet at the campfire
 			combat.start_campfire()
@@ -347,11 +390,15 @@ func _send_act(kind: String, dir := Vector2.ZERO) -> void:
 func _process(delta: float) -> void:
 	if not hud.code_edit.has_focus():
 		cam_yaw += (float(Input.is_key_pressed(KEY_X)) - float(Input.is_key_pressed(KEY_Z))) * 1.8 * delta
-	if not camp_on:
+	if title_on:  # the title screen: the camera drifts slowly around the scene, nothing else moves
+		cam_yaw += delta * 0.05
+		sim_acc = 0.0
+	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
 	if not is_client():
-		sim_acc += delta
+		if not title_on:
+			sim_acc += delta
 		while sim_acc >= SIM_DT:
 			sim_acc -= SIM_DT
 			combat.set_hero_pos(me(), _flat(heroes[me()].position))
@@ -385,6 +432,7 @@ func _process(delta: float) -> void:
 	else:
 		_camera(delta)
 	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
+	music.play(_music_scene())
 	hud.set_ability(heal_on or guard_on)
 	if snap.size() > 7 and _down(Combat.ASH) and float(snap[7]) > 0.0:
 		hud.say("Reviving Ash... %d%%" % int(float(snap[7]) * 100.0), 0.2)
@@ -400,6 +448,23 @@ func _process(delta: float) -> void:
 
 func _stages() -> Array:
 	return Combat.LEVELS[arena_level].stages
+
+
+## Which playlist fits right now (see Music.SCENES and assets/music/README.md).
+const MUSIC_BY_STAGE := [["cubbon", "cubbon", "cubbon_boss"], ["mumbai", "mumbai_chaos", "mumbai_chaos"]]
+
+func _music_scene() -> String:
+	if title_on:
+		return "menu"
+	if snap.size() < 15:
+		return music.scene
+	var st := String(snap[0])
+	if st == "gameover":
+		return "gameover"
+	if camp_on or st == "campfire":
+		return "camp"
+	var by: Array = MUSIC_BY_STAGE[clampi(arena_level, 0, MUSIC_BY_STAGE.size() - 1)]
+	return by[clampi(int(snap[13]), 0, by.size() - 1)]
 
 
 func _down(i: int) -> bool:
@@ -446,6 +511,10 @@ func _local_hero(delta: float) -> void:
 		want_heal = i == Combat.ANA and rmb
 		want_guard = i == Combat.ASH and rmb
 		want_revive = i == Combat.ANA and Input.is_key_pressed(KEY_E)
+	if shot_aim != Vector2.ZERO:
+		aim = shot_aim
+		dir = Vector3.ZERO
+		fire = false
 	if _down(i) or (snap.size() and snap[0] != "fight"):
 		dir = Vector3.ZERO
 		fire = false
@@ -584,7 +653,7 @@ func _ai(i: int) -> Dictionary:
 	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
 		"heal": false, "guard": false, "revive": false, "drink": false, "power": -1}
 	var want_w := (0 if best < 2.3 else _weapons(i).size() - 1) if i == Combat.ASH else _weapons(i).size() - 1
-	if i == me() and weapon_i != want_w:
+	if i == me() and weapon_i != want_w and shot_aim == Vector2.ZERO:
 		weapon_i = want_w
 		_update_slots()
 	var goal := mate_p
@@ -779,7 +848,8 @@ func _draw_stage(delta: float) -> void:
 			continue
 		var step: float = s.speed * delta
 		s.node.position += s.dir * step
-		s.node.rotation.y += delta * 14.0
+		if s.get("spin", true):
+			s.node.rotation.y += delta * 14.0
 		s.left -= step
 		if s.left <= 0.0:
 			s.node.queue_free()
@@ -812,11 +882,23 @@ func _fx(ev: Array) -> void:
 	match ev[0]:
 		"shot":
 			var m := MeshInstance3D.new()
-			m.mesh = meshes.card
+			var laser: bool = ev[2] == "laser"
+			if laser:  # a red-hot bolt, long and thin along its flight
+				var cap := CapsuleMesh.new()
+				cap.radius = 0.07
+				cap.height = 1.1
+				m.mesh = cap
+				m.material_override = laser_mat
+				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				m.mesh = meshes.card
 			add_child(m)
 			m.position = Vector3(ev[3], 1.2, ev[4])
+			if laser:
+				m.basis = Basis.looking_at(Vector3(ev[5], 0, ev[6]), Vector3.UP) * Basis(Vector3.RIGHT, PI / 2.0)
 			var w: Dictionary = Combat.WEAPONS[ev[2]]
-			shot_views[ev[1]] = {"node": m, "lob": false, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed)}
+			shot_views[ev[1]] = {"node": m, "lob": false, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed),
+				"spin": not laser}
 		"lob":
 			var m := MeshInstance3D.new()
 			m.mesh = meshes.stone
@@ -920,9 +1002,6 @@ func _fx(ev: Array) -> void:
 					cell_views.append({"node": cn, "mat": cm, "pos": p, "half": st / 2.0, "t": dur, "dur": dur, "first": first})
 		"cell":
 			_puff(Vector3(ev[1], 0.3, ev[2]), Color(1.6, 0.5, 0.3), 10, 0.4)
-		"beam":  # Ash's laser: a bright red-hot line for a blink
-			_streak(Vector3(ev[2], 1.2, ev[3]), Vector3(ev[4], 1.2, ev[5]), Color(2.6, 0.5, 0.4), 0.07, 0.14, false)
-			_puff(Vector3(ev[4], 1.2, ev[5]), Color(2.4, 0.8, 0.5), 6, 0.25)
 		"chain":  # Ana's shock: a jagged spark from her hand from enemy to enemy
 			var cp: PackedFloat32Array = ev[2]
 			for k in range(0, cp.size() - 2, 2):
@@ -1036,6 +1115,7 @@ func _fx(ev: Array) -> void:
 			_say("GAME OVER  ·  Ash fell with no revive left.  Back to the start of Cubbon Park", 6.0)
 		"campfire":
 			_enter_camp()
+			saved = Save.reach(arena_level + 1)  # this level is cleared: the next one opens on the title screen
 			_say("Campfire.  You are both healed", 3.0)
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
@@ -1238,9 +1318,17 @@ func _build_aim() -> void:
 	line.mesh = ImmediateMesh.new()
 	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	aim.line = line
-	for k in ["cone", "ring", "heal", "revive", "line", "pull"]:
+	aim.shock = _marker(Color(0.45, 0.9, 1.0, 0.16), 0.7, 0.0)  # the shock's reach when nothing is in it
+	aim.shock.scale = Vector3(Combat.WEAPONS.shock.range, 1, Combat.WEAPONS.shock.range)
+	for k in ["cone", "ring", "heal", "revive", "line", "pull", "shock"]:
 		add_child(aim[k])
 		aim[k].visible = false
+	for k in 4:
+		var t := _marker(Color(1, 1, 1, 0.9), -1.0, 0.2)
+		add_child(t)
+		t.visible = false
+		aim_targets.append(t)
+	laser_mat = _glow_mat(Color(2.6, 0.35, 0.3), false)
 
 
 func _draw_aim() -> void:
@@ -1283,6 +1371,58 @@ func _draw_aim() -> void:
 			var d: float = lerpf(0.6, Combat.WEAPONS.cards.range, k)
 			pts.append(Vector3(hp.x + dir.x * d, 0.07, hp.y + dir.y * d))
 		_ribbon(im, pts, dir, 0.06, 0.7)
+	for t in aim_targets:
+		t.visible = false
+	aim.shock.visible = false
+	if w == "laser" and alive:  # a red sight line to its range; rings under the (up to 3) enemies it will go through
+		var lw: Dictionary = Combat.WEAPONS.laser
+		var hits := []
+		for v in enemy_views.values():
+			var to: Vector2 = v.pos - hp
+			var along := to.dot(dir)
+			if along > 0.0 and along < lw.range and absf(to.cross(dir)) < Combat.KINDS[v.kind].radius + 0.3:
+				hits.append([along, v])
+		hits.sort_custom(func(a, b): return a[0] < b[0])
+		var end_d: float = lw.range if hits.size() < lw.pierce else hits[lw.pierce - 1][0]
+		var pts := PackedVector3Array([Vector3(hp.x + dir.x * 0.6, 0.07, hp.y + dir.y * 0.6),
+			Vector3(hp.x + dir.x * end_d, 0.07, hp.y + dir.y * end_d)])
+		_ribbon(im, pts, dir, 0.045, 0.9, Color(1.0, 0.25, 0.2))
+		for k in mini(hits.size(), lw.pierce):
+			_target_ring(k, hits[k][1].pos, Combat.KINDS[hits[k][1].kind].radius, Color(1.0, 0.25, 0.2, 0.95))
+	elif w == "shock" and alive:  # lock-on: a ring on the first enemy, then the jumps it will make
+		var sw: Dictionary = Combat.WEAPONS.shock
+		var first: Dictionary = {}
+		var best := INF
+		for v in enemy_views.values():
+			var to: Vector2 = v.pos - hp
+			var d := to.length()
+			if d < sw.range and (d < 1.0 or to.normalized().dot(dir) > 0.7) and d < best:
+				best = d
+				first = v
+		if first.is_empty():
+			aim.shock.visible = true
+			aim.shock.position = h.position + Vector3(0, 0.06, 0)
+			aim.shock.rotation.y = atan2(dir.x, dir.y)
+		else:
+			var chain := [first]
+			while chain.size() < 1 + sw.chain:
+				var nxt: Dictionary = {}
+				var nd: float = sw.hop
+				for v in enemy_views.values():
+					if not (v in chain) and v.pos.distance_to(chain.back().pos) < nd:
+						nd = v.pos.distance_to(chain.back().pos)
+						nxt = v
+				if nxt.is_empty():
+					break
+				chain.append(nxt)
+			var prev: Vector2 = hp
+			for k in chain.size():
+				var v: Dictionary = chain[k]
+				_target_ring(k, v.pos, Combat.KINDS[v.kind].radius, Color(0.5, 0.95, 1.0, 0.95 if k == 0 else 0.6))
+				var seg: Vector2 = (v.pos - prev)
+				_ribbon(im, PackedVector3Array([Vector3(prev.x, 0.08, prev.y), Vector3(v.pos.x, 0.08, v.pos.y)]),
+					seg.normalized(), 0.04 if k == 0 else 0.025, 0.85 if k == 0 else 0.45, Color(0.5, 0.95, 1.0))
+				prev = v.pos
 	var healing: bool = snap.size() > 16 and bool(snap[16]) and snap[0] == "fight" and not camp_on
 	aim.heal.visible = (i == Combat.ANA and heal_on and alive) or healing
 	if aim.heal.visible:
@@ -1570,14 +1710,24 @@ func _zone(style: float, at: Vector3, r: float, dur: float, c1: Color, c2: Color
 
 
 ## A flat strip through the points, fading out towards the end.
-func _ribbon(im: ImmediateMesh, pts: PackedVector3Array, dir: Vector2, width: float, alpha: float) -> void:
+## A ring under an enemy that an attack will hit (laser: red, shock: cyan).
+func _target_ring(k: int, at: Vector2, r: float, c: Color) -> void:
+	var t: MeshInstance3D = aim_targets[k]
+	t.visible = true
+	t.position = Vector3(at.x, 0.07, at.y)
+	var s := r + 0.35
+	t.scale = Vector3(s, 1, s)
+	t.set_instance_shader_parameter("color", c)
+
+
+func _ribbon(im: ImmediateMesh, pts: PackedVector3Array, dir: Vector2, width: float, alpha: float, tint := Color.WHITE) -> void:
 	var side := Vector3(-dir.y, 0, dir.x) * width
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, line_mat)
 	for k in pts.size():
 		var f := float(k) / maxf(1.0, pts.size() - 1)
-		im.surface_set_color(Color(1, 1, 1, alpha * (1.0 - f * 0.6)))
+		im.surface_set_color(Color(tint.r, tint.g, tint.b, alpha * (1.0 - f * 0.6)))
 		im.surface_add_vertex(pts[k] - side)
-		im.surface_set_color(Color(1, 1, 1, alpha * (1.0 - f * 0.6)))
+		im.surface_set_color(Color(tint.r, tint.g, tint.b, alpha * (1.0 - f * 0.6)))
 		im.surface_add_vertex(pts[k] + side)
 	im.surface_end()
 
@@ -1664,6 +1814,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if snap.size() > 28 and snap[0] == "campfire" and int(snap[28]) >= Combat.LANTERNS:
 				_send_act("replay")
 		KEY_H: hud.toggle_tips()
+		KEY_M:
+			music.set_muted(not music.muted)
+			Save.set_mute(music.muted)
+			_say("Music off" if music.muted else "Music on", 1.5)
 		KEY_B:
 			if _bond_ready(me()):
 				_send_act("bond")
@@ -2523,6 +2677,21 @@ func _shoot(path: String) -> void:
 				e.cool = 0.0
 				break
 		await get_tree().create_timer(1.25).timeout
+	if "--shot-aim" in args:  # three enemies in a line: the laser sight (or, with --shot-ana, the shock lock-on)
+		if "--shot-ana" in args:
+			view_as = Combat.ANA
+		var hp: Vector2 = combat.heroes[me()].pos
+		for k in 3:
+			var nid := combat.spawn(Combat.COMMUTER, hp + Vector2(0.4 * k + (1.2 if k == 2 else 0.0), -3.6 - 2.7 * k))
+			combat.enemies[nid].wp = false
+			combat.enemies[nid].stun = 99.0
+		shot_aim = Vector2(0.12, -1.0)
+		weapon_i = _weapons(me()).size() - 1
+		_update_slots()
+		await get_tree().create_timer(0.8).timeout
+		combat.heroes[me()].cool = 0.0
+		combat.act(me(), _weapons(me()).back(), shot_aim)
+		await get_tree().create_timer(0.09).timeout
 	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
 		for id in enemy_views:
 			var v: Dictionary = enemy_views[id]

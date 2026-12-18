@@ -6,6 +6,7 @@ extends CanvasLayer
 signal host_pressed
 signal join_pressed(code: String)
 signal dev_pressed(cmd: String)
+signal start_pressed(level: int)
 
 ## Dev mode buttons (F3), for testing: label, command.
 const DEV_BUTTONS := [["Stage 1", "stage1"], ["Stage 2", "stage2"], ["Stage 3", "stage3"], ["Boss fight", "boss"],
@@ -63,6 +64,12 @@ var fight_ui: Array = []     # hidden at the campfire
 var camp_label: Label
 var dev_panel: PanelContainer
 var names: Array
+var share_bar: ProgressBar  # this level's team share: Ash's part fills from the left, Ana's is the rest
+var share_label: Label
+var share_v := 0.5
+var title: Control
+var title_pick := 0
+var title_btns: Array = []
 
 
 func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
@@ -95,6 +102,12 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	stage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	wave_label = _label(pv, 17, TEXT)
 	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	share_bar = _bar(colors[0], colors[1])
+	share_bar.custom_minimum_size = Vector2(250, 5)
+	share_bar.value = 0.5
+	pv.add_child(share_bar)
+	share_label = _label(pv, 11, DIM)
+	share_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# mini-boss health, under the pill
 	boss_box = VBoxContainer.new()
 	root.add_child(boss_box)
@@ -652,6 +665,10 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 	st = mini(st, sts.size() - 1)
 	stage_label.text = "STAGE %d / %d  ·  %s" % [st + 1, sts.size(), String(sts[st].name).to_upper()]
 	wave_label.text = "Wave %d / %d  ·  %d defeated" % [clampi(int(snap[1]) + 1, 1, waves), waves, int(snap[10])]
+	var total := float(snap[11]) + float(snap[12])
+	share_v = lerpf(share_v, float(snap[11]) / total if total > 1.0 else 0.5, minf(1.0, delta * 3.0))
+	share_bar.value = share_v
+	share_label.text = "TEAM SHARE   %s %d%%  ·  %s %d%%" % [names[0], roundi(share_v * 100.0), names[1], 100 - roundi(share_v * 100.0)]
 	var m: float = float(snap[17 + me]) if snap.size() > 18 else 0.0
 	meter_bar.value = m / Combat.METER_MAX
 	meter_word.text = "POWER  READY" if m >= 50.0 else "POWER"
@@ -678,6 +695,81 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 		var n := int(snap[2])
 		potion.count.text = "x%d" % n
 		potion.img.modulate.a = 1.0 if n > 0 else 0.35
+
+
+## The title screen: pick where to start (levels open up as you clear them), then play solo, or Host / Join
+## in the lobby box, which stays on top. With a partner, the host's pick decides.
+func build_title(furthest: int, level_names: Array) -> void:
+	title = Control.new()
+	title.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(title)
+	root.move_child(title, lobby.get_index())  # under the lobby box, over the rest
+	var shade := ColorRect.new()
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.color = Color(0.03, 0.03, 0.07, 0.62)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_child(shade)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 14)
+	title.add_child(box)
+	var big := _label(box, 76, GOLD)
+	big.text = "You or Me?"
+	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	big.add_theme_constant_override("outline_size", 14)
+	big.add_theme_color_override("font_outline_color", Color(0.12, 0.05, 0.1))
+	var sub := _label(box, 17, DIM)
+	sub.text = "Ash and Ana, together to the end"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var pick := _label(box, 14, TEXT)
+	pick.text = "WHERE TO START"
+	pick.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	title_pick = furthest
+	title_btns.clear()
+	for l in level_names.size():
+		var b := Button.new()
+		b.text = ("%d.  %s" % [l + 1, level_names[l]]) if l <= furthest else "%d.  Locked" % (l + 1)
+		b.disabled = l > furthest
+		b.custom_minimum_size = Vector2(180, 44)
+		b.pressed.connect(func(): title_pick = l; _title_marks())
+		row.add_child(b)
+		title_btns.append(b)
+	_title_marks()
+	var go := Button.new()
+	go.text = "Play solo"
+	go.custom_minimum_size = Vector2(200, 48)
+	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	go.add_theme_font_size_override("font_size", 20)
+	go.pressed.connect(func(): start_pressed.emit(title_pick))
+	box.add_child(go)
+	var how := _label(box, 14, DIM)
+	how.text = "Together: press Host (bottom left) and send the code to your partner, or type their code and Join.\nM turns the music on or off."
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for n in fight_ui:
+		n.visible = false
+
+
+func _title_marks() -> void:
+	for l in title_btns.size():
+		var on: bool = l == title_pick
+		title_btns[l].add_theme_stylebox_override("normal", _box(Color(0.55, 0.38, 0.12, 0.95) if on else Color(0.1, 0.11, 0.15, 0.9), 10,
+			GOLD if on else Color(0, 0, 0, 0)))
+
+
+func hide_title() -> void:
+	if title != null:
+		title.queue_free()
+		title = null
+		for n in fight_ui:
+			n.visible = true
 
 
 func over_lobby(pos: Vector2) -> bool:
