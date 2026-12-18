@@ -13,21 +13,26 @@ extends Node3D
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
 	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf", "res://assets/characters/zombie_commuter.glb",
-	"res://assets/characters/drone.gltf"]
+	"res://assets/characters/drone.gltf", "res://assets/characters/ninja.glb", "res://assets/characters/riot_brute.glb",
+	"res://assets/characters/it_manager.glb"]
 const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb"]
-const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1]  # drones hover
+const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0]  # drones hover
 ## per kind, clips for the anim codes: run, attack wind-up, hit, idle, charge (brute)
 const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],
 	["Sprint", "Punch_Jab", "Hit_Chest", "Idle", "Sprint"],
 	["Run", "Attack", "HitReact_Left", "Idle", "Run"],
 	["Walk", "Idle_Attack", "HitReact", "Idle", "Run"],
 	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Zombie_Walk_Fwd"],
-	["Run", "Shoot", "Idle", "Idle", "Run"]]
-const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death", "Death01", "Dead"]
+	["Run", "Shoot", "Idle", "Idle", "Run"],
+	["Sprint", "Punch_Cross", "Hit_Chest", "Idle", "Sprint"],
+	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Zombie_Walk_Fwd"],
+	["Walk", "OverhandThrow", "Hit_Chest", "Idle", "Walk"]]
+const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death", "Death01", "Dead", "Death01", "Death01", "Death01"]
 ## per kind: model scale, tint, health bar height (before scale), how many to keep ready
 const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
 	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1],
-	[1.0, Color(1, 1, 1), 2.1, 16], [1.0, Color(1, 1, 1), 1.4, 6]]
+	[1.0, Color(1, 1, 1), 2.1, 16], [1.0, Color(1, 1, 1), 1.4, 6],
+	[1.0, Color(1, 1, 1), 2.1, 8], [1.25, Color(1, 1, 1), 2.2, 4], [1.5, Color(1, 1, 1), 2.1, 1]]
 const LOOPED := ["Run", "Walk", "Idle"]
 const STICK_CLIPS := ["Sword_Attack", "Punch_Cross", "OverhandThrow"]  # swing, backhand, overhead smash
 const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross"]
@@ -77,10 +82,15 @@ var combat := Combat.new()
 var sim_acc := 0.0
 var snap: Array = []          # latest stage snapshot (from our own Combat, or from the host)
 var enemy_views := {}         # id -> {node, ap, kind, pos, rot, anim}
-var pools := [[], [], [], [], [], []]
+var pools := [[], [], [], [], [], [], [], [], []]
 var arena: Node3D
 var arena_level := 0
 var bolt_views: Array = []   # glowing drone bolts, pooled
+var lob_views: Array = []    # the IT manager's laptops in the air: {node, marker, from, to, t, dur}
+var bubble: Label3D          # the IT manager's speech bubble
+var bubble_t := 0.0
+var bubble_id := -1
+var told_block := false
 var dying: Array = []
 var shot_views := {}          # id -> {node, dir, left, speed}
 var pickup_views := {}
@@ -163,6 +173,15 @@ func _ready() -> void:
 	_spawn_heroes()
 	_make_meshes()
 	_build_aim()  # before the enemy pool: each enemy carries a wind-up marker
+	bubble = Label3D.new()
+	bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	bubble.font_size = 56
+	bubble.pixel_size = 0.0075
+	bubble.outline_size = 16
+	bubble.outline_modulate = Color(0.1, 0.05, 0.16)
+	bubble.no_depth_test = true
+	bubble.visible = false
+	add_child(bubble)
 	for k in ENEMY_PATHS.size():
 		for i in ENEMY_LOOK[k][3]:
 			_pool_add(k)
@@ -223,6 +242,9 @@ func _on_partner() -> void:
 		combat.reset()  # start the stage together
 		if "--camp" in OS.get_cmdline_user_args():  # test hook: meet at the campfire
 			combat.start_campfire()
+		for arg in OS.get_cmdline_user_args():  # test hook: meet at stage N
+			if arg.begins_with("--stage="):
+				combat.dev("stage" + arg.trim_prefix("--stage="))
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
 	_update_slots()
 
@@ -596,8 +618,12 @@ func _ai(i: int) -> Dictionary:
 				dodge += side * (1.0 if side.dot(away) >= 0.0 else -1.0)
 			else:
 				dodge += away.normalized()
-		if v.kind == Combat.BRUTE and i == Combat.ANA and away.length() < 5.0:
+		if Combat.KINDS[v.kind].get("boss", false) and i == Combat.ANA and away.length() < 5.0:
 			dodge += away.normalized() * 0.7
+	for l in lob_views:
+		var aw: Vector2 = me_p - Vector2(l.to.x, l.to.z)
+		if aw.length() < l.marker.scale.x + 0.8:
+			dodge += aw.normalized() if aw.length() > 0.01 else Vector2(1, 0)
 	if dodge != Vector2.ZERO:
 		dodge = dodge.normalized()
 		out.move = Vector3(dodge.x, 0, dodge.y)
@@ -662,8 +688,9 @@ func _draw_stage(delta: float) -> void:
 		v.bar.set_instance_shader_parameter("value", es[j + 5])
 		v.bar.visible = es[j + 5] < 0.999 or es[j + 7] > 0.5
 		v.potion.visible = es[j + 7] > 0.5
-		if v.kind == Combat.BRUTE:
+		if Combat.KINDS[v.kind].get("boss", false):
 			boss_frac = es[j + 5]
+			hud.boss_title = str(Combat.KINDS[v.kind].name).to_upper()
 			v.bar.visible = false  # the brute's health is the big bar at the top
 	hud.set_boss(boss_frac, delta)
 	for id in enemy_views.keys():
@@ -831,7 +858,42 @@ func _fx(ev: Array) -> void:
 				_puff(Vector3(ev[2] + cos(a) * ev[4] * 0.8, 0.15, ev[3] + sin(a) * ev[4] * 0.8), Color(0.55, 0.47, 0.36), 8, 0.6)
 			shake = maxf(shake, 0.3)
 		"boss":
-			_say("The gardener brute! Watch for his slam and his charge", 3.5)
+			if str(ev[2]) == "The IT manager":
+				_say("The IT manager! Step out of the red circles where his laptops land", 3.5)
+			else:
+				_say("The gardener brute! Watch for his slam and his charge", 3.5)
+		"laptop":  # a laptop flies from his hand to a red circle on the ground
+			var to := Vector3(ev[2], 0, ev[3])
+			var from := to
+			var bv: Dictionary = enemy_views.get(ev[1], {})
+			if not bv.is_empty():
+				from = bv.node.position
+			var mk := _marker(Color(1.0, 0.12, 0.08, 0.75), -1.0, 0.08)  # an outline from the start, filling as it falls
+			mk.top_level = true
+			add_child(mk)
+			mk.global_position = to + Vector3(0, 0.07, 0)
+			mk.scale = Vector3(ev[4], 1, ev[4])
+			mk.set_instance_shader_parameter("fill", 0.05)
+			var lap := _laptop()
+			add_child(lap)
+			lap.position = from + Vector3(0, 2.6, 0)
+			lob_views.append({"node": lap, "marker": mk, "from": from + Vector3(0, 2.6, 0), "to": to, "t": 0.0, "dur": float(ev[5])})
+		"land":
+			_puff(Vector3(ev[1], 0.3, ev[2]), Color(0.5, 0.5, 0.55), 18, 0.6)
+			_puff(Vector3(ev[1], 0.4, ev[2]), Color(0.7, 1.6, 2.4), 12, 0.4)
+			shake = maxf(shake, 0.15)
+		"line":  # the IT manager talks
+			bubble.text = str(ev[2])
+			bubble_t = 2.8
+			bubble_id = ev[1]
+		"block":  # straight into a riot shield
+			var bv2: Dictionary = enemy_views.get(ev[1], {})
+			if not bv2.is_empty():
+				var fwd := Vector3(sin(bv2.rot), 0, cos(bv2.rot))
+				_puff(bv2.node.position + fwd * 0.6 + Vector3(0, 1.3, 0), Color(1.8, 1.8, 2.2), 8, 0.25)
+			if not told_block:
+				told_block = true
+				_say("Riot shields block hits from the front: go round them, or hold them in vines", 3.5)
 		"swing":
 			trails.append({"i": int(ev[1]), "dir": Vector2(ev[2], ev[3]), "step": int(ev[4]) if ev.size() > 4 else 0, "t": 0.0})
 			if ev.size() > 4 and int(ev[4]) == 2:  # the heavy smash
@@ -851,7 +913,9 @@ func _fx(ev: Array) -> void:
 		"heal_dry":
 			_pop(heroes[Combat.ANA].position + Vector3(0, 2.3, 0), "Heal empty", Color(0.7, 0.9, 0.75), 46)
 		"summon":
-			_say("The gardener whistles... his dogs come running!", 2.0)
+			var sv: Dictionary = enemy_views.get(ev[1], {})
+			if sv.is_empty() or sv.kind == Combat.BRUTE:
+				_say("The gardener whistles... his dogs come running!", 2.0)
 		"guard_break":
 			_puff(heroes[Combat.ASH].position + Vector3(0, 1.0, 0), Color(0.5, 0.8, 1.0), 40, 0.7)
 			_pop(heroes[Combat.ASH].position + Vector3(0, 2.3, 0), "Guard broken!", Color(0.6, 0.85, 1.0), 48)
@@ -887,9 +951,11 @@ func _fx(ev: Array) -> void:
 				v.marker.visible = false
 		"die":
 			# turned humans bleed; the thieves and the dogs go up in curse dust
-			var c := Color(0.45, 0.05, 0.05) if ev[2] in [Combat.JOGGER, Combat.BRUTE] else Color(0.55, 0.3, 0.85)
-			_puff(Vector3(ev[3], 0.9, ev[4]), c, 60 if ev[2] == Combat.BRUTE else 28, 0.9 if ev[2] == Combat.BRUTE else 0.7)
-			if ev[2] == Combat.BRUTE:
+			var big: bool = Combat.KINDS[ev[2]].get("boss", false) or ev[2] == Combat.RIOT
+			var c := Color(0.45, 0.05, 0.05) if ev[2] in [Combat.JOGGER, Combat.BRUTE, Combat.COMMUTER, Combat.RIOT, Combat.MANAGER] \
+				else Color(0.55, 0.3, 0.85)
+			_puff(Vector3(ev[3], 0.9, ev[4]), c, 60 if big else 28, 0.9 if big else 0.7)
+			if big:
 				shake = maxf(shake, 0.35)
 		"hurt":
 			var hi: int = ev[1]
@@ -1192,6 +1258,22 @@ func _draw_aim() -> void:
 ## Healing (link, rising + signs, numbers) and the power zones on the ground.
 func _draw_fx(delta: float) -> void:
 	_draw_bolts()
+	for l in lob_views.duplicate():
+		l.t += delta
+		var f := clampf(l.t / l.dur, 0.0, 1.0)
+		l.node.position = l.from.lerp(l.to + Vector3(0, 0.2, 0), f) + Vector3(0, sin(f * PI) * 3.0, 0)
+		l.node.rotation = Vector3(l.t * 9.0, l.t * 4.0, 0)
+		l.marker.set_instance_shader_parameter("fill", clampf(f, 0.05, 1.0))
+		if f >= 1.0:
+			l.node.queue_free()
+			l.marker.queue_free()
+			lob_views.erase(l)
+	if bubble_t > 0.0:
+		bubble_t -= delta
+		var bv: Dictionary = enemy_views.get(bubble_id, {})
+		bubble.visible = bubble_t > 0.0 and not bv.is_empty()
+		if bubble.visible:
+			bubble.global_position = bv.node.position + Vector3(0, 3.0, 0)
 	var healing: bool = snap.size() > 16 and bool(snap[16])
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
@@ -1261,6 +1343,31 @@ func _draw_fx(delta: float) -> void:
 
 ## Stick swings leave a bright arc that sweeps across and fades (the smash: wider, warmer).
 ## Drone bolts: short glowing streaks, flying straight down their lanes.
+## A thrown laptop: a dark base and an open lid with a glowing blue screen.
+func _laptop() -> Node3D:
+	var root := Node3D.new()
+	var body_mat := StandardMaterial3D.new()
+	body_mat.albedo_color = Color(0.16, 0.17, 0.2)
+	body_mat.metallic = 0.5
+	body_mat.roughness = 0.35
+	var base := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.5, 0.035, 0.36)
+	base.mesh = bm
+	base.material_override = body_mat
+	root.add_child(base)
+	var lid := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.5, 0.34, 0.025)
+	lid.mesh = lm
+	lid.material_override = _glow_mat(Color(0.45, 0.9, 1.8), false)
+	lid.position = Vector3(0, 0.16, -0.19)
+	lid.rotation.x = -0.25
+	root.add_child(lid)
+	root.scale = Vector3.ONE * 1.3
+	return root
+
+
 func _draw_bolts() -> void:
 	var bs: PackedFloat32Array = snap[32] if snap.size() > 32 else PackedFloat32Array()
 	var n := bs.size() / 4
@@ -1947,7 +2054,7 @@ func _camp_frame(delta: float) -> void:
 		lines_t += delta
 		_draw_lines()
 	if lit >= Combat.LANTERNS:
-		hud.set_camp(true, "Enter: on to Mumbai" if arena_level == 0 else "Enter: play Mumbai again   ·   its next stages are coming")
+		hud.set_camp(true, "Enter: on to Mumbai" if arena_level == 0 else "Enter: play Mumbai again   ·   Manali comes next")
 	else:
 		hud.set_camp(true, "Hold SPACE together to hold hands        %s %s     %s %s        Lanterns  %d / %d" % [
 			NAMES[0], "holding" if holding[0] else "...", NAMES[1], "holding" if holding[1] else "...", lit, Combat.LANTERNS])
@@ -2253,7 +2360,7 @@ func _shoot(path: String) -> void:
 			wait = float(arg.trim_prefix("--shot-after="))
 	var args := OS.get_cmdline_user_args()
 	if "--shot-boss" in args:  # wait for the brute first, then the usual wait
-		while not enemy_views.values().any(func(v): return v.kind == Combat.BRUTE):
+		while not enemy_views.values().any(func(v): return Combat.KINDS[v.kind].get("boss", false)):
 			await get_tree().process_frame
 	await get_tree().create_timer(wait).timeout
 	if "--shot-tips" in args:
@@ -2288,6 +2395,17 @@ func _shoot(path: String) -> void:
 		combat.power(Combat.ANA, 0, Vector2(-4.5, -3.5))
 		force_heal = true
 		await get_tree().create_timer(1.2).timeout
+	if "--shot-laptop" in args:  # the manager throws at Ash while a riot brute and a ninja close in, for a picture
+		for id in combat.enemies:
+			var e: Dictionary = combat.enemies[id]
+			if e.kind == Combat.MANAGER:
+				e.pos = combat.heroes[Combat.ASH].pos + Vector2(-2.5, -8.0)
+				e.throw_t = 0.0
+				e.summon_t = 99.0
+		for kk in [Combat.RIOT, Combat.NINJA]:
+			var nid := combat.spawn(kk, combat.heroes[Combat.ASH].pos + (Vector2(3.0, -3.2) if kk == Combat.RIOT else Vector2(4.5, 0.5)))
+			combat.enemies[nid].wp = false
+		await get_tree().create_timer(1.0).timeout
 	if "--shot-drone" in args:  # bring a lab drone in front of Ash and let it fire, for a picture
 		for id in combat.enemies:
 			var e: Dictionary = combat.enemies[id]

@@ -477,5 +477,110 @@ func _init() -> void:
 		else:
 			check(marked and c.heroes[0].hp == hp0, "stepping out of the drone's lane dodges the bolt")
 
+	# 10. Mumbai stages 2-3: riot shield, ninja dash, the IT manager
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var r := c.spawn(Combat.RIOT, c.heroes[0].pos + Vector2(0, -2.0))
+	c.enemies[r].wp = false
+	var to_ash: Vector2 = c.heroes[0].pos - c.enemies[r].pos
+	c.enemies[r].rot = atan2(to_ash.x, to_ash.y)
+	var hp_r: float = c.enemies[r].hp
+	c._damage(r, 30.0, Combat.ASH, Vector2.ZERO, 0.4, true, false, "stick")
+	check(is_equal_approx(hp_r - c.enemies[r].hp, 6.0) and c.enemies[r].stun <= 0.0, "a riot shield takes a front hit down to a fifth, no stagger")
+	c.enemies[r].rot += PI
+	hp_r = c.enemies[r].hp
+	c._damage(r, 30.0, Combat.ASH, Vector2.ZERO, 0.4, true, false, "stick")
+	check(is_equal_approx(hp_r - c.enemies[r].hp, 30.0) and c.enemies[r].stun > 0.0, "hit from behind, the riot brute takes it all and staggers")
+	c.enemies[r].rot -= PI
+	c.enemies[r].root = 1.0
+	c.enemies[r].stun = 0.0
+	hp_r = c.enemies[r].hp
+	c._damage(r, 30.0, Combat.ASH, Vector2.ZERO, 0.0, true, false, "stick")
+	check(is_equal_approx(hp_r - c.enemies[r].hp, 30.0), "held in vines, the shield is down")
+	for stay in [true, false]:
+		c = fresh()
+		c.timer = 99.0
+		c.wave_live = true
+		var n := c.spawn(Combat.NINJA, c.heroes[0].pos + Vector2(0, -7.0))
+		c.enemies[n].wp = false
+		c.enemies[n].charge_cool = 0.0
+		var hp0: float = c.heroes[0].hp
+		var marked := false
+		for f in 40:
+			c.heroes[1].pos = Vector2(20, 20)
+			c.step(0.05)
+			if not marked and c.enemies.has(n) and c.enemies[n].move == "charge" and c.enemies[n].wind > 0.0:
+				marked = true
+				if not stay:
+					c.set_hero_pos(0, c.heroes[0].pos + Vector2(3.0, 0))
+			if marked and c.enemies.has(n) and c.enemies[n].dash <= 0.0 and c.enemies[n].wind <= 0.0:
+				break
+		if stay:
+			check(marked and c.heroes[0].hp < hp0, "a ninja marks a lane and dashes through a hero who stays in it")
+		else:
+			check(marked and c.heroes[0].hp == hp0, "stepping out of the ninja's lane dodges the dash")
+	for stay in [true, false]:
+		c = fresh()
+		c.timer = 99.0
+		c.wave_live = true
+		var b := c.spawn(Combat.MANAGER, c.heroes[0].pos + Vector2(0, -8.0))
+		c.enemies[b].wp = false
+		c.enemies[b].throw_t = 0.0
+		c.enemies[b].summon_t = 99.0
+		var hp0: float = c.heroes[0].hp
+		var thrown := false
+		for f in 50:
+			c.heroes[1].pos = Vector2(20, 20)
+			c.enemies[b].pos = c.heroes[0].pos + Vector2(0, -8.0) if not thrown else c.enemies[b].pos
+			c.step(0.05)
+			if not thrown and not c.lobs.is_empty():
+				thrown = true
+				if not stay:
+					c.set_hero_pos(0, c.heroes[0].pos + Vector2(3.0, 0))
+			if thrown and c.lobs.is_empty():
+				break
+		if stay:
+			check(thrown and c.heroes[0].hp < hp0, "the IT manager lobs a laptop onto a marked circle; staying in it hurts")
+		else:
+			check(thrown and c.heroes[0].hp == hp0, "stepping out of the laptop's circle dodges it")
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	var mg := c.spawn(Combat.MANAGER, Vector2(0, 10))
+	c.enemies[mg].wp = false
+	c.enemies[mg].summon_t = 0.0
+	c.events.clear()
+	c.step(0.05)
+	var employees := c.enemies.values().filter(func(e): return e.kind == Combat.COMMUTER).size()
+	check(employees >= 2 and c.events.any(func(ev): return ev[0] == "line" and ev[2] == Combat.INVITE_LINE),
+		"a meeting invite calls zombie employees to his side")
+	c.enemies[mg].line_t = 0.0
+	c.events.clear()
+	c.step(0.05)
+	check(c.events.any(func(ev): return ev[0] == "line" and ev[2] in Combat.MANAGER_LINES), "he says his corporate lines")
+	c = fresh()
+	c.start_level(1)
+	c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 24), Vector2(0.7, 24)], {"circles": [], "boxes": []}, 30.0)
+	c.dev("stage2")
+	kinds = {}
+	for f in 600:
+		c.step(0.05)
+		for e in c.enemies.values():
+			kinds[e.kind] = true
+	check(c.stage == 1 and kinds.has(Combat.NINJA), "Mumbai stage 2 brings ninjas")
+	c.dev("boss")
+	c.events.clear()
+	var named := false
+	for f in 800:
+		c.step(0.05)
+		for ev in c.events:
+			if ev[0] == "boss" and ev[2] == "The IT manager":
+				named = true
+		c.events.clear()
+		if named:
+			break
+	check(named, "Mumbai stage 3 ends with the IT manager")
+
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

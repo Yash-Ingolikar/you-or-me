@@ -583,6 +583,9 @@ func set_ability(on: bool) -> void:
 	ability.img.modulate.a = 1.0 if on else 0.7
 
 
+var boss_title := "THE GARDENER BRUTE"
+
+
 ## The mini-boss bar: frac < 0 hides it.
 func set_boss(frac: float, delta: float) -> void:
 	boss_box.visible = frac >= 0.0
@@ -592,7 +595,7 @@ func set_boss(frac: float, delta: float) -> void:
 	boss_bar.value = frac
 	boss_ghost_v = move_toward(boss_ghost_v, frac, delta * 0.25) if boss_ghost_v > frac else frac
 	boss_ghost.value = boss_ghost_v
-	boss_name.text = "THE GARDENER BRUTE" + ("   ENRAGED" if frac < 0.4 else "")
+	boss_name.text = boss_title + ("   ENRAGED" if frac < 0.4 else "")
 
 
 ## The campfire hides the fight HUD and shows one prompt line instead.

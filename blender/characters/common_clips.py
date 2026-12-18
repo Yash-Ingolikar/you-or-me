@@ -5,3 +5,5 @@ ZOMBIE = ["Zombie_Idle_Loop", "Zombie_Walk_Fwd_Loop", "Zombie_Scratch", "Jog_Fwd
           "Hit_Knockback", "Death01"]
 THIEF = ["Idle_Loop", "Walk_Loop", "Sprint_Loop", "Crouch_Fwd_Loop", "Crouch_Idle_Loop", "Punch_Jab",
          "Punch_Cross", "Roll", "PickUp_Table", "Hit_Chest", "Death01"]
+NINJA = ["Idle_Loop", "Sprint_Loop", "Punch_Jab", "Punch_Cross", "Sword_Attack", "Hit_Chest", "Death01"]
+MANAGER = ["Idle_Loop", "Walk_Loop", "OverhandThrow", "Punch_Cross", "Hit_Chest", "Death01"]

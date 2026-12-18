@@ -12,7 +12,10 @@ const DOG := 2
 const BRUTE := 3
 const COMMUTER := 4   # Mumbai: zombie office workers pouring out of the station
 const DRONE := 5      # Mumbai: the lab's security drones; hover, then fire a bolt down a marked lane
-const KIND_NAMES := ["jogger", "thief", "dog", "brute"]
+const NINJA := 6      # Mumbai: the villain's shadow security; mark a lane, then dash down it
+const RIOT := 7       # Mumbai: turned riot police; the shield soaks up hits from the front
+const MANAGER := 8    # Mumbai mini-boss: the IT manager; laptops, meeting invites, corporate lines
+const KIND_NAMES := ["jogger", "thief", "dog", "brute", "commuter", "drone", "ninja", "riot brute", "IT manager"]
 ## windup: seconds an enemy telegraphs before its hit lands; step out of the red marker to dodge.
 const KINDS := [
 	{"hp": 60.0, "speed": 3.0, "dmg": 12.0, "reach": 1.4, "cool": 1.2, "radius": 0.4, "windup": 0.7},   # zombie jogger
@@ -22,11 +25,25 @@ const KINDS := [
 	# build 8: stronger; whistles up stray dogs (2, or 3 when angry) every 14 s (9 s when angry)
 	{"hp": 1500.0, "speed": 2.6, "dmg": 34.0, "reach": 2.6, "cool": 1.3, "radius": 0.9, "windup": 1.0, "boss": true,
 		"charge_windup": 0.85, "charge_speed": 15.0, "charge_len": 11.0, "charge_dmg": 30.0, "charge_cool": 4.5,
-		"summon_cool": 14.0},
+		"summon_cool": 14.0, "name": "The gardener brute"},
 	{"hp": 50.0, "speed": 2.4, "dmg": 10.0, "reach": 1.3, "cool": 1.3, "radius": 0.4, "windup": 0.75},  # zombie commuter (crowds)
 	{"hp": 40.0, "speed": 3.6, "dmg": 9.0, "reach": 0.0, "cool": 2.4, "radius": 0.45, "windup": 0.8,     # security drone
 		"ranged": true, "range": 12.0, "keep": 8.0},
+	{"hp": 45.0, "speed": 4.4, "dmg": 13.0, "reach": 1.3, "cool": 1.3, "radius": 0.38, "windup": 0.4,     # ninja
+		"charge_windup": 0.6, "charge_speed": 17.0, "charge_len": 9.0, "charge_dmg": 12.0, "charge_cool": 5.0, "charge_min": 3.5},
+	# riot brute: hits from the front (basic attacks) do a fifth and don't stagger; flank him, or hold him in vines
+	{"hp": 200.0, "speed": 2.0, "dmg": 22.0, "reach": 1.7, "cool": 1.8, "radius": 0.6, "windup": 0.9, "shield": 0.2},
+	# the IT manager: lobs laptops at whoever is far (a landing circle to step out of), slams up close,
+	# and every 13 s (9 s when angry) sends a meeting invite that calls in zombie employees
+	{"hp": 1300.0, "speed": 2.2, "dmg": 26.0, "reach": 2.2, "cool": 1.5, "radius": 0.75, "windup": 0.85, "boss": true,
+		"throw_cool": 2.8, "throw_windup": 0.5, "throw_time": 1.1, "throw_r": 1.7, "throw_dmg": 18.0,
+		"summon_cool": 13.0, "summon_kind": COMMUTER, "name": "The IT manager"},
 ]
+## the IT manager's lines (Yash's own first four), shown as speech bubbles
+const MANAGER_LINES := ["What is the status, team?", "Leave not approved.", "No promotion this year.", "No salary hike.",
+	"Let's take this offline.", "Per my last email...", "Can we close this by EOD?", "Why are you not on the call?"]
+const INVITE_LINE := "Meeting invite sent. Attendance is mandatory!"
+const RAGE_LINE := "Mandatory weekend work for everyone!"
 const BOLT_SPEED := 14.0     # a drone's bolt flies straight down the lane it marked
 const CHARGE_COS := 0.985    # the charge lane drawn as a thin wedge
 const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
@@ -48,6 +65,8 @@ const STAGES := [
 ## waves: how many of each kind, in KINDS order (jogger, thief, dog, brute, commuter, drone)
 const MUMBAI_STAGES := [
 	{"name": "Rush hour at Andheri station", "waves": [[0, 0, 0, 0, 8, 0], [0, 0, 0, 0, 10, 2], [0, 0, 0, 0, 12, 4]]},
+	{"name": "Shadows on the skywalk", "waves": [[0, 0, 0, 0, 5, 0, 3, 0], [0, 0, 0, 0, 6, 1, 4, 1], [0, 0, 0, 0, 6, 2, 5, 2]]},
+	{"name": "The IT manager's all-hands", "waves": [[0, 0, 0, 0, 6, 2, 3, 1], [0, 0, 0, 0, 3, 0, 2, 0, 1]]},
 ]
 const LEVELS := [{"name": "Cubbon Park", "stages": STAGES}, {"name": "Mumbai", "stages": MUMBAI_STAGES}]
 const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
@@ -106,6 +125,7 @@ var level := 0
 var stages: Array = STAGES    # the current level's stages
 var stage := 0
 var bolts: Array = []         # drone bolts in flight: {pos, dir, left, dmg}
+var lobs: Array = []          # laptops in the air: {pos, t, r, dmg}; they land on a marked circle
 var stage_potions := 1       # the bag as the stage began (a failed stage restarts with it)
 var wave := -1
 var to_spawn: Array = []     # kinds still to come in this wave
@@ -157,6 +177,7 @@ func start_campfire() -> void:
 	enemies.clear()
 	shots.clear()
 	bolts.clear()
+	lobs.clear()
 	zones.clear()
 	pickups.clear()
 	for h in heroes:
@@ -249,6 +270,7 @@ func start_stage(fresh_heroes: bool) -> void:
 	enemies.clear()
 	shots.clear()
 	bolts.clear()
+	lobs.clear()
 	zones.clear()
 	pickups.clear()
 	potions = stage_potions
@@ -490,6 +512,7 @@ func step(dt: float) -> void:
 	_move_enemies(dt)
 	_move_shots(dt)
 	_move_bolts(dt)
+	_move_lobs(dt)
 	_support(dt)
 	_zones(dt)
 	_pickups()
@@ -527,16 +550,17 @@ func _waves(dt: float) -> void:
 			events.append(["wave", wave + 1, waves.size()])
 	elif not to_spawn.is_empty() and timer <= 0.0:
 		var kind: int = to_spawn.pop_back()
-		var g: Vector2 = boss_gate if kind == BRUTE else gates[rng.randi() % gates.size()]
+		var is_boss: bool = KINDS[kind].get("boss", false)
+		var g: Vector2 = boss_gate if is_boss else gates[rng.randi() % gates.size()]
 		if kind == DOG and pack_gate != Vector2.ZERO:
 			g = pack_gate  # dogs arrive in packs through one gate
 		# spread the potion carriers through the wave: each new enemy carries with chance left / (still to come)
-		var carrier := kind != BRUTE and carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
+		var carrier := not is_boss and carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
 		if carrier:
 			carriers_left -= 1
 		var id := spawn(kind, g, carrier)
-		if kind == BRUTE:
-			events.append(["boss", id, "Gardener brute"])
+		if is_boss:
+			events.append(["boss", id, KINDS[kind].name])
 		timer = SPAWN_GAP
 		if kind == DOG:
 			pack_left -= 1
@@ -558,7 +582,7 @@ func spawn(kind: int, pos: Vector2, carrier := false) -> int:
 		"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": carrier, "side": 0.0,
 		"side_dir": Vector2.ZERO, "wp": pos.length() > play - 2.0, "waypoint": pos.normalized() * (play - 2.0),
 		"move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 3.0, "root": 0.0,
-		"summon_t": KINDS[kind].get("summon_cool", 0.0) * 0.6}
+		"summon_t": KINDS[kind].get("summon_cool", 0.0) * 0.6, "throw_t": 2.0, "line_t": 3.0, "angry": false, "target": Vector2.ZERO}
 	return id
 
 
@@ -592,11 +616,25 @@ func _move_enemies(dt: float) -> void:
 		var held := 0.0 if e.root > 0.0 and not boss else (0.45 if e.root > 0.0 else 1.0)  # vines
 		if boss and not e.wp and e.dash <= 0.0:
 			e.summon_t -= dt
-			if e.summon_t <= 0.0:  # a whistle: stray dogs come running to his side
+			if e.summon_t <= 0.0:  # the brute whistles up stray dogs; the manager's invite calls in employees
 				e.summon_t = k.summon_cool * (0.65 if rage < 1.0 else 1.0)
 				events.append(["summon", id])
+				var sk: int = k.get("summon_kind", DOG)
+				if e.kind == MANAGER:
+					events.append(["line", id, INVITE_LINE])
+					e.line_t = 5.0
 				for n in (3 if rage < 1.0 else 2):
-					spawn(DOG, resolve(e.pos + Vector2.from_angle(rng.randf() * TAU) * 2.2, 0.35, circles, boxes, play))
+					spawn(sk, resolve(e.pos + Vector2.from_angle(rng.randf() * TAU) * 2.2, KINDS[sk].radius, circles, boxes, play))
+		if e.kind == MANAGER and not e.wp:
+			e.line_t -= dt
+			if rage < 1.0 and not e.angry:
+				e.angry = true
+				events.append(["line", id, RAGE_LINE])
+				e.line_t = 6.0
+			elif e.line_t <= 0.0:
+				e.line_t = 6.5 + rng.randf() * 2.0
+				events.append(["line", id, MANAGER_LINES[rng.randi() % MANAGER_LINES.size()]])
+			e.throw_t -= dt
 		if e.stun > 0.0:
 			e.stun -= dt
 			e.anim = 2
@@ -608,7 +646,12 @@ func _move_enemies(dt: float) -> void:
 			e.wind -= dt
 			e.anim = 1 if e.move != "charge" else 3
 			if e.wind <= 0.0:
-				if e.move == "shoot":
+				if e.move == "throw":  # the laptop leaves his hand for the circle he marked
+					lobs.append({"pos": e.target, "t": k.throw_time, "r": k.throw_r, "dmg": k.throw_dmg})
+					events.append(["laptop", id, e.target.x, e.target.y, k.throw_r, k.throw_time])
+					e.cool = 0.6
+					e.anim = 3
+				elif e.move == "shoot":
 					bolts.append({"pos": e.pos + e.wdir * 0.6, "dir": e.wdir, "left": k.range + 2.0, "dmg": k.dmg})
 					events.append(["bolt", id])
 					e.cool = k.cool
@@ -649,12 +692,21 @@ func _move_enemies(dt: float) -> void:
 			e.pos = resolve(e.pos + mv.normalized() * k.speed * dt * held, k.radius, circles, boxes, play)
 			e.anim = 0
 			continue
-		if boss and not e.wp and e.charge_cool <= 0.0 and dist > 5.0 and dist < k.charge_len:
+		if k.has("throw_cool") and not e.wp and e.throw_t <= 0.0 and dist > 4.0 and dist < 16.0:
+			e.rot = atan2(to.x, to.y)
+			e.move = "throw"
+			e.wind = k.throw_windup
+			e.wdir = to / dist
+			e.target = heroes[t].pos
+			e.throw_t = k.throw_cool * rage
+			e.anim = 1
+			continue
+		if k.has("charge_len") and not e.wp and e.charge_cool <= 0.0 and dist > k.get("charge_min", 5.0) and dist < k.charge_len:
 			e.rot = atan2(to.x, to.y)
 			e.move = "charge"
 			e.wind = k.charge_windup * rage
 			e.wdir = to / dist
-			e.charge_cool = k.charge_cool
+			e.charge_cool = k.charge_cool * (0.8 + rng.randf() * 0.4)
 			events.append(["windup", id, e.wind, k.charge_len, e.wdir.x, e.wdir.y, CHARGE_COS])
 			continue
 		if not e.wp and dist < k.reach + HERO_RADIUS:
@@ -724,6 +776,17 @@ func start_level(l: int) -> void:
 	stages = LEVELS[level].stages
 	stage = 0
 	events.append(["level", level, LEVELS[level].name])
+
+
+func _move_lobs(dt: float) -> void:
+	for l in lobs.duplicate():
+		l.t -= dt
+		if l.t <= 0.0:  # the laptop lands: whoever is still in the circle is hit
+			lobs.erase(l)
+			events.append(["land", l.pos.x, l.pos.y, l.r])
+			for i in 2:
+				if not heroes[i].down and heroes[i].pos.distance_to(l.pos) < l.r + HERO_RADIUS * 0.5:
+					_hurt(i, l.dmg)
 
 
 func _dash(id: int, e: Dictionary, dt: float) -> void:
@@ -831,6 +894,14 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 		amount *= RAGE.dmg
 	if h.shell:
 		amount *= SHELL.dmg
+	var sh: float = KINDS[e.kind].get("shield", 0.0)
+	if sh > 0.0 and weapon in WEAPONS and e.stun <= 0.0 and e.root <= 0.0:
+		var to_h: Vector2 = heroes[by].pos - e.pos
+		if to_h.length() > 0.01 and to_h.normalized().dot(Vector2(sin(e.rot), cos(e.rot))) > 0.35:
+			amount *= sh  # straight into the shield: a dull clang, no stagger
+			stun = 0.0
+			push = Vector2.ZERO
+			events.append(["block", id])
 	e.hp -= amount
 	if fill:
 		h.combo = h.combo + 1 if h.combo_t > 0.0 else 1
