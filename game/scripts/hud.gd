@@ -52,6 +52,8 @@ var code_edit: LineEdit
 var lobby: PanelContainer
 var lobby_status: Label
 var colors: Array
+var fight_ui: Array = []     # hidden at the campfire
+var camp_label: Label
 var names: Array
 
 
@@ -105,6 +107,15 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 		b.custom_minimum_size = Vector2(460, 16)
 		bstack.add_child(b)
 	boss_box.visible = false
+	fight_ui.append(pill)
+	# campfire prompt, lower middle
+	camp_label = _label(root, 21, TEXT)
+	camp_label.anchor_right = 1.0
+	camp_label.anchor_top = 0.83
+	camp_label.anchor_bottom = 0.83
+	camp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	camp_label.add_theme_constant_override("outline_size", 8)
+	camp_label.visible = false
 	# banner, upper middle
 	banner = _label(root, 34, TEXT)
 	banner.anchor_right = 1.0
@@ -124,6 +135,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	bottom.offset_bottom = -14.0
 	bottom.add_theme_constant_override("separation", 22)
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fight_ui.append(bottom)
 	var mrow := HBoxContainer.new()
 	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	mrow.add_theme_constant_override("separation", 10)
@@ -516,7 +528,7 @@ func _tips(hero: int) -> void:
 	else:
 		rows += [[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
-			[["E"], "Hold beside Ash to revive him: costs 1 potion"],
+			[["E"], "Hold beside Ash to revive him: ONE revive per game"],
 			[["R"], "Vine trap: roots enemies where you aim"],
 			[["F"], "Healing bloom: a flower circle that heals you both"],
 			[["B"], "Diamond shell (once per level, when Ash is under 20%): heals him full"]]
@@ -525,6 +537,8 @@ func _tips(hero: int) -> void:
 		[[], "Bottle over an enemy: it drops a potion for either of you"],
 		[[], "Red marks on the ground: an attack is coming. Step out!"],
 		[[], "If Ana falls, the stage restarts"],
+		[[], "If Ash falls with no revive left: game over, the level starts again"],
+		[["Space"], "At the campfire: hold together to hold hands"],
 		[["F1"], "Quality"], [["Esc"], "Quit"]]
 	for r in rows:
 		var row := HBoxContainer.new()
@@ -572,6 +586,16 @@ func set_boss(frac: float, delta: float) -> void:
 	boss_name.text = "THE GARDENER BRUTE" + ("   ENRAGED" if frac < 0.4 else "")
 
 
+## The campfire hides the fight HUD and shows one prompt line instead.
+func set_camp(on: bool, text := "") -> void:
+	for n in fight_ui:
+		n.visible = not on
+	camp_label.visible = on
+	camp_label.text = text
+	if on:
+		boss_box.visible = false
+
+
 func say(text: String, t: float) -> void:
 	banner.text = text
 	banner_t = t
@@ -606,6 +630,8 @@ func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) 
 		c.ghost.value = c.ghost_v
 		c.hp.text = "DOWN" if down else "%d / %d" % [ceili(hp), max_hp[i]]
 		c.name.text = names[i] + ("  (you)" if i == me else "")
+		if i == 0 and snap.size() > 27:
+			c.name.text += "   ·  %s" % ("1 revive" if int(snap[27]) > 0 else "no revive")
 		c.mat.set_shader_parameter("grey", 1.0 if down else 0.0)
 	var st: int = int(snap[13]) if snap.size() > 14 else 0
 	var waves: int = int(snap[14]) if snap.size() > 14 else 1

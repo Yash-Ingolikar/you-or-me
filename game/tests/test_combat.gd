@@ -307,7 +307,27 @@ func _init() -> void:
 	check(c.heroes[0].down, "revive is not instant")
 	for f in 3:
 		c.step(0.1)
-	check(not c.heroes[0].down and c.potions == 0 and is_equal_approx(c.heroes[0].hp, 75.0), "revive brings Ash back at half health for one potion")
+	check(not c.heroes[0].down and c.potions == 1 and is_equal_approx(c.heroes[0].hp, 75.0), "revive brings Ash back at half health (no potion needed)")
+	check(c.revives_left == 0, "that was the game's one revive")
+	c._hurt(0, 999)
+	check(c.state == "gameover", "Ash falling again with no revive left is game over")
+	for f in 60:
+		c.step(0.1)
+	check(c.state == "fight" and c.stage == 0 and c.revives_left == 1, "game over starts the level again, with a fresh revive")
+
+	# 3b. the campfire: both heal; lanterns only while BOTH hold hands; 9 make the constellation
+	c = fresh()
+	c.heroes[0].hp = 20.0
+	c.start_campfire()
+	check(c.state == "campfire" and c.heroes[0].hp == Combat.HERO_HP[0], "the campfire heals both")
+	c.set_hold(0, true)
+	for f in 30:
+		c.step(0.1)
+	check(c.lanterns == 0, "one player holding alone lights nothing")
+	c.set_hold(1, true)
+	for f in 100:
+		c.step(0.1)
+	check(c.lanterns == Combat.LANTERNS and c.events.any(func(ev): return ev[0] == "constellation"), "holding hands lights 9 lanterns into a constellation")
 
 	# 4. healing only works close by, only for Ana
 	c = fresh()

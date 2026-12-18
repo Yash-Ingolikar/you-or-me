@@ -81,6 +81,9 @@ const SHELL := {"heal_time": 3.0, "after": 10.0, "dmg": 0.3}  # Ana, for Ash: he
 const STAGE_GAP := 5.0
 const PICKUP_RANGE := 1.2
 const END_DELAY := 4.0
+const REVIVES_PER_GAME := 1    # Yash, build 10: one revive per game; Ash falling with none left = game over
+const LANTERNS := 9            # campfire: lanterns the pair lights while holding hands
+const LANTERN_GAP := 0.9
 
 var heroes: Array = []       # [{pos, hp, max, down, heal, revive_t, cool}]
 var enemies := {}            # id -> {kind, pos, hp, cool, rot, anim, stun, waypoint}
@@ -101,6 +104,10 @@ var state := "fight"         # fight | stage_clear | clear | failed
 var kills := 0
 var contribution := [0.0, 0.0]
 var bond_used := [false, false]  # once per level each
+var revives_left := REVIVES_PER_GAME
+var camp_hold := [false, false]  # campfire: each player holding Space
+var lanterns := 0
+var camp_t := 0.0
 var events: Array = []       # fx for both screens, drained by the host every tick
 var gates: Array = []
 var spawns: Array = []
@@ -126,10 +133,50 @@ func setup(gate_points: Array, hero_spawns: Array, colliders: Dictionary, play_h
 	reset()
 
 
+# ---------------------------------------------------------------- the campfire after the level
+
+## After the level: the two sit by a fire, fully healed. Holding hands (both hold Space) lights
+## lanterns that drift up into a constellation of the level.
+func start_campfire() -> void:
+	state = "campfire"
+	enemies.clear()
+	shots.clear()
+	zones.clear()
+	pickups.clear()
+	for h in heroes:
+		h.hp = h.max
+		h.down = false
+		h.heal = false
+		h.guard = false
+		h.rage_t = 0.0
+		h.shell = false
+	camp_hold = [false, false]
+	lanterns = 0
+	camp_t = 0.0
+	events.append(["campfire"])
+
+
+func set_hold(i: int, on: bool) -> void:
+	camp_hold[i] = on
+
+
+func _campfire(dt: float) -> void:
+	if lanterns >= LANTERNS or not (camp_hold[ASH] and camp_hold[ANA]):
+		return
+	camp_t += dt
+	if camp_t >= LANTERN_GAP:
+		camp_t = 0.0
+		lanterns += 1
+		events.append(["lantern", lanterns])
+		if lanterns == LANTERNS:
+			events.append(["constellation"])
+
+
 ## Start the level again from stage 1.
 func reset() -> void:
 	stage = 0
 	bond_used = [false, false]
+	revives_left = REVIVES_PER_GAME
 	stage_potions = 1
 	start_stage(true)
 
@@ -352,14 +399,22 @@ func _guard(dt: float) -> void:
 
 
 func step(dt: float) -> void:
+	if state == "campfire":
+		_campfire(dt)
+		return
 	if state != "fight":
 		timer -= dt
 		if timer <= 0.0 and state == "failed":
 			start_stage(true)
+		elif timer <= 0.0 and state == "gameover":
+			reset()
+		elif timer <= 0.0 and state == "clear":
+			start_campfire()
 		elif timer <= 0.0 and state == "stage_clear":
-			if heroes[ASH].down:  # a downed Ash gets up between stages
+			if heroes[ASH].down:  # a downed Ash gets up between stages: that is the game's revive
 				heroes[ASH].down = false
 				heroes[ASH].hp = heroes[ASH].max * REVIVE_HP
+				revives_left = maxi(0, revives_left - 1)
 				events.append(["revived", ASH])
 			stage += 1
 			stage_potions = potions
@@ -642,10 +697,10 @@ func _support(dt: float) -> void:
 		ana.heal_e = minf(1.0, ana.heal_e + dt * HEAL_RECHARGE)
 		if ana.heal_lock and ana.heal_e >= 1.0:
 			ana.heal_lock = false
-	if ash.down and ana.reviving and potions > 0 and ana.pos.distance_to(ash.pos) < REVIVE_RANGE:
+	if ash.down and ana.reviving and revives_left > 0 and ana.pos.distance_to(ash.pos) < REVIVE_RANGE:
 		ana.revive_t += dt
 		if ana.revive_t >= REVIVE_TIME:
-			potions -= 1
+			revives_left -= 1
 			ash.down = false
 			ash.hp = ash.max * REVIVE_HP
 			ana.revive_t = 0.0
@@ -718,6 +773,10 @@ func _hurt(i: int, amount: float) -> void:
 		h.down = true
 		h.heal = false
 		events.append(["down", i])
+		if i == ASH and revives_left <= 0 and state == "fight":  # no revive left: game over
+			state = "gameover"
+			timer = END_DELAY + 1.0
+			events.append(["gameover"])
 
 
 func _id() -> int:
@@ -764,4 +823,5 @@ func snapshot() -> Array:
 		heroes[ANA].revive_t / REVIVE_TIME, es, ps, kills, contribution[ASH], contribution[ANA],
 		stage, STAGES[stage].waves.size(), heroes[ASH].guard, heroes[ANA].healing,
 		heroes[ASH].meter, heroes[ANA].meter, heroes[ASH].guard_e, heroes[ASH].guard_lock,
-		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock]
+		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock,
+		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA]]

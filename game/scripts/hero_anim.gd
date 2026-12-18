@@ -4,7 +4,7 @@ extends RefCounted
 ## flinches play on the upper body only (spine_02 and up), so a hero can run and attack without
 ## sliding. Built in code on top of the clips already in the hero's GLB.
 
-const BASE := ["Idle", "Jog_Fwd", "Death01"]
+const BASE := ["Idle", "Jog_Fwd", "Death01", "Sitting_Idle"]
 ## upper-body actions: [how long they show, play speed]
 const ACTIONS := {
 	"Sword_Attack": [0.6, 2.4], "OverhandThrow": [0.55, 2.4], "Spell_Simple_Shoot": [0.32, 1.6],

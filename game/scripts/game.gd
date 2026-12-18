@@ -3,7 +3,8 @@ extends Node3D
 ## The host's game runs the fight rules (Combat) and sends what happens; the partner's game draws it.
 ## Each player moves their own hero on their own PC and sends its position (host = Ash, partner = Ana).
 ## Keys: WASD move, mouse aim, left click attack, 1/2 or wheel weapons, Q potion,
-## Right click (hold): Ash guards, Ana heals Ash. Ana: hold E beside Ash to revive. H tips, F1 quality, Esc quit.
+## Right click (hold): Ash guards, Ana heals Ash. Ana: hold E beside Ash to revive (once per game). Campfire: hold Space
+## together. H tips, F1 quality, Esc quit.
 ## Build 5: aim guides on the ground, enemy wind-ups you can dodge, hit flashes and numbers, new HUD.
 ## Build 7: the whole Cubbon Park level: 3 stages, stray dog packs, the gardener brute mini-boss.
 ## Build 8: powers on R and F from a meter, Ash's guard cocoon (3 s, then it breaks), healing effects.
@@ -35,6 +36,18 @@ const HERO_SPEED := 4.5
 const LEASH := 15.0
 const SIM_DT := 1.0 / 30.0
 const NAMES := ["Ash", "Ana"]
+const CAMP_AT := Vector3(700, 0, 0)            # far from the park: the camera's far plane hides one from the other
+const CAMP_SEATS := [Vector3(-0.42, 0, 2.3), Vector3(0.42, 0, 2.3)]
+## The Cubbon constellation: a leaf on its stem (9 stars = 9 lanterns), and its lines.
+const LEAF := [Vector2(0, 0), Vector2(0, 1.5), Vector2(-1.8, 3.0), Vector2(-2.0, 5.0), Vector2(-1.1, 6.8),
+	Vector2(0, 8.0), Vector2(1.1, 6.8), Vector2(2.0, 5.0), Vector2(1.8, 3.0)]
+const LEAF_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 1, 1, 5]
+const CAMP_LOOK := {
+	"sun_color": Color("8fa6ff"), "sun": 0.3, "sun_elev": 35.0, "sun_azim": 160.0,
+	"sky_top": Color("05071a"), "sky_horizon": Color("1d2244"), "ground": Color("0a0c12"),
+	"fog": Color("12172c"), "fog_near": 14.0, "fog_far": 60.0, "fog_amount": 0.8,
+	"ambient": 0.35, "exposure": 1.15, "saturation": 0.95, "glow": 0.9, "lamps": 0.0,
+}
 const COLORS := [Color(0.35, 0.62, 0.95), Color(0.93, 0.36, 0.42)]
 
 var env: Environment
@@ -83,6 +96,17 @@ var rage_parts: CPUParticles3D
 var rage_ring: MeshInstance3D
 var bond_hint := false       # between stages: keep the heroes where they are
 var revive_on := false
+var camp: Node3D             # the campfire set, built the first time a level is cleared
+var camp_on := false
+var camp_t := 0.0
+var camp_light: OmniLight3D
+var camp_glow: Array = []
+var camp_motes: CPUParticles3D
+var camp_lanterns: Array = []  # {node, t, from, to, phase}
+var camp_lines: MeshInstance3D
+var camp_lines_mat: StandardMaterial3D
+var lines_t := -1.0
+var hold_on := false
 var curse := -1.0
 var quality := "low"
 var net: Net
@@ -143,6 +167,8 @@ func _ready() -> void:
 		elif arg.begins_with("--stage="):  # test hook: start at stage N (1-3)
 			combat.stage = clampi(int(arg.trim_prefix("--stage=")) - 1, 0, Combat.STAGES.size() - 1)
 			combat.start_stage(true)
+		elif arg == "--camp":  # test hook: go straight to the campfire
+			combat.start_campfire.call_deferred()
 		elif arg.begins_with("--speed="):  # test hook: run the game faster
 			Engine.time_scale = float(arg.trim_prefix("--speed="))
 		elif arg.begins_with("--shot="):
@@ -167,6 +193,8 @@ func other() -> int:
 func _on_partner() -> void:
 	if not is_client():
 		combat.reset()  # start the stage together
+		if "--camp" in OS.get_cmdline_user_args():  # test hook: meet at the campfire
+			combat.start_campfire()
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
 	_update_slots()
 
@@ -175,6 +203,8 @@ func _on_partner() -> void:
 
 @rpc("any_peer", "unreliable_ordered")
 func _hero_state(pos: Vector3, rot: float, anim: Array) -> void:
+	if camp_on or pos.x > 500.0:  # at the campfire, or a late packet from it
+		return
 	partner_target = {"pos": pos, "rot": rot, "anim": anim}
 	stats.states += 1
 
@@ -211,6 +241,11 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"revive_on": combat.set_revive(i, true)
 		"revive_off": combat.set_revive(i, false)
 		"drink": combat.drink(i)
+		"hold_on": combat.set_hold(i, true)
+		"hold_off": combat.set_hold(i, false)
+		"replay":
+			if combat.state == "campfire" and combat.lanterns >= Combat.LANTERNS:
+				combat.reset()
 		_: combat.act(i, kind, dir)
 
 
@@ -225,8 +260,9 @@ func _send_act(kind: String, dir := Vector2.ZERO) -> void:
 # ---------------------------------------------------------------- per frame
 
 func _process(delta: float) -> void:
-	_local_hero(delta)
-	_partner_hero(delta)
+	if not camp_on:
+		_local_hero(delta)
+		_partner_hero(delta)
 	if not is_client():
 		sim_acc += delta
 		while sim_acc >= SIM_DT:
@@ -253,7 +289,12 @@ func _process(delta: float) -> void:
 	_draw_aim()
 	_draw_fx(delta)
 	_send_state(delta)
-	_camera(delta)
+	if not camp_on and snap.size() > 28 and snap[0] == "campfire":
+		_enter_camp()  # joined during the campfire
+	if camp_on:
+		_camp_frame(delta)
+	else:
+		_camera(delta)
 	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
 	hud.set_ability(heal_on or guard_on)
 	if snap.size() > 7 and _down(Combat.ASH) and float(snap[7]) > 0.0:
@@ -261,8 +302,8 @@ func _process(delta: float) -> void:
 	if auto_quit > 0.0:
 		auto_quit -= delta
 		if auto_quit <= 0.0:
-			print("g2 result: role=%s online=%s state=%s wave=%s kills=%s hp=%s/%s potions=%s snaps=%d states=%d events=%d enemies_drawn=%d" % [
-				NAMES[me()], net.online, snap[0] if snap.size() else "-", snap[1] if snap.size() else "-",
+			print("g2 result: role=%s online=%s state=%s lanterns=%s wave=%s kills=%s hp=%s/%s potions=%s snaps=%d states=%d events=%d enemies_drawn=%d" % [
+				NAMES[me()], net.online, snap[0] if snap.size() else "-", snap[28] if snap.size() > 28 else "-", snap[1] if snap.size() else "-",
 				snap[10] if snap.size() else "-", snap[3] if snap.size() else "-", snap[4] if snap.size() else "-",
 				snap[2] if snap.size() else "-", stats.snaps, stats.states, stats.events, enemy_views.size()])
 			get_tree().quit()
@@ -646,7 +687,7 @@ func _draw_stage(delta: float) -> void:
 	var waves := maxf(1.0, float(snap[14])) if snap.size() > 14 else 3.0
 	var done := float(snap[13] if snap.size() > 14 else 0) + clampf(float(snap[1]) / waves, 0.0, 1.0)
 	var target_curse := clampf(done / Combat.STAGES.size(), 0.0, 1.0) * 0.6 if snap[0] != "clear" else 0.65
-	if absf(target_curse - curse) > 0.002:
+	if absf(target_curse - curse) > 0.002 and not camp_on:
 		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
 		Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
 	# the stick is only in Ash's hand while it is the chosen weapon (or the partner is Ash)
@@ -654,7 +695,7 @@ func _draw_stage(delta: float) -> void:
 
 
 func _fx(ev: Array) -> void:
-	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived", "stage_clear", "boss"]:
+	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived", "stage_clear", "boss", "gameover", "campfire", "constellation"]:
 		print("event %s: %s" % [NAMES[me()], ev])
 	match ev[0]:
 		"shot":
@@ -798,9 +839,20 @@ func _fx(ev: Array) -> void:
 			if not anims[hi].busy(ATTACK_CLIPS):
 				anims[hi].act("Hit_Chest")
 		"down":
-			_say("%s is down!" % NAMES[ev[1]] + ("  Ana: hold E beside him" if ev[1] == 0 else ""), 3.0)
+			if ev[1] == Combat.ASH and snap.size() > 27 and int(snap[27]) > 0:
+				_say("Ash is down!  Ana: hold E beside him (the one revive of this game)", 3.5)
+			elif ev[1] == Combat.ANA:
+				_say("Ana is down!", 3.0)
 		"revived":
-			_say("Ash is back on his feet", 2.0)
+			_say("Ash is back on his feet.  No revive left: don't fall again!", 3.0)
+		"gameover":
+			shake = 0.35
+			_say("GAME OVER  ·  Ash fell with no revive left.  Back to the start of Cubbon Park", 6.0)
+		"campfire":
+			_enter_camp()
+			_say("Campfire.  You are both healed", 3.0)
+		"constellation":
+			_say("A new constellation:  THE CUBBON LEAF", 5.0)
 		"pickup":
 			_say("+1 potion", 1.0)
 		"drink":
@@ -813,10 +865,11 @@ func _fx(ev: Array) -> void:
 			advancing = true
 			_say("Stage clear!  Next: %s" % ev[2], 4.5)
 		"clear":
-			_say("Cubbon Park is safe... for now.  Enter: play the level again", 999.0)
+			_say("Cubbon Park is safe... for now", 4.0)
 		"failed":
 			_say("Ana fell. Restarting the stage...", 3.5)
 		"reset":
+			_exit_camp()
 			bond_hint = false
 			if not advancing:  # a new level or a failed stage starts at the gate; the next stage goes on from here
 				var i := me()
@@ -996,6 +1049,10 @@ func _build_aim() -> void:
 
 
 func _draw_aim() -> void:
+	if camp_on:
+		for k in aim:
+			aim[k].visible = false
+		return
 	var i := me()
 	var h: Node3D = heroes[i]
 	var hp := _flat(h.position)
@@ -1049,7 +1106,7 @@ func _draw_aim() -> void:
 		aim.cone.visible = false
 		aim.ring.visible = false
 		aim.line.visible = false
-	aim.revive.visible = _down(Combat.ASH) and snap.size() > 7 and snap[0] == "fight"
+	aim.revive.visible = _down(Combat.ASH) and snap.size() > 27 and snap[0] == "fight" and int(snap[27]) > 0
 	if aim.revive.visible:
 		aim.revive.position = heroes[Combat.ASH].position + Vector3(0, 0.05, 0)
 		aim.revive.set_instance_shader_parameter("fill", maxf(0.02, float(snap[7])))
@@ -1303,8 +1360,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_say("Only Ana can use healing potions (they heal you both)", 2.0)
 		KEY_ENTER, KEY_KP_ENTER:
-			if not is_client() and combat.state == "clear":
-				combat.reset()
+			if snap.size() > 28 and snap[0] == "campfire" and int(snap[28]) >= Combat.LANTERNS:
+				_send_act("replay")
 		KEY_H: hud.toggle_tips()
 		KEY_B:
 			if _bond_ready(me()):
@@ -1318,6 +1375,341 @@ func _unhandled_input(event: InputEvent) -> void:
 			curse = fmod(curse + 0.5, 1.5)
 			Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
 		KEY_ESCAPE: get_tree().quit()
+
+
+# ---------------------------------------------------------------- campfire (between levels)
+
+## A quiet night after the level: sit by the fire, hold hands (both hold Space), and every lantern you
+## send up becomes a star of the level's constellation. Built once, far from the arena.
+func _build_camp() -> void:
+	camp = Node3D.new()
+	camp.position = CAMP_AT
+	add_child(camp)
+	var ground := MeshInstance3D.new()
+	ground.mesh = PlaneMesh.new()
+	ground.mesh.size = Vector2(90, 90)
+	ground.material_override = _camp_mat(Color(0.09, 0.11, 0.07), 0.0)
+	camp.add_child(ground)
+	var stone := SphereMesh.new()
+	stone.radius = 0.16
+	stone.height = 0.22
+	stone.radial_segments = 8
+	stone.rings = 4
+	var stone_mat := _camp_mat(Color(0.32, 0.3, 0.3), 0.0)
+	for k in 11:
+		var a := TAU * k / 11.0
+		var s := MeshInstance3D.new()
+		s.mesh = stone
+		s.material_override = stone_mat
+		s.position = Vector3(cos(a) * 0.62, 0.05, sin(a) * 0.62)
+		s.rotation.y = a * 3.0
+		camp.add_child(s)
+	var wood := CylinderMesh.new()
+	wood.top_radius = 0.07
+	wood.bottom_radius = 0.08
+	wood.height = 0.95
+	wood.radial_segments = 8
+	var wood_mat := _camp_mat(Color(0.3, 0.18, 0.1), 0.0)
+	for k in 4:  # the logs lean together like a little tent
+		var l := MeshInstance3D.new()
+		l.mesh = wood
+		l.material_override = wood_mat
+		var a := TAU * k / 4.0 + 0.4
+		l.position = Vector3(cos(a) * 0.16, 0.24, sin(a) * 0.16)
+		l.rotation = Vector3(0, -a, 0)
+		l.rotate_object_local(Vector3.FORWARD, 1.05)
+		camp.add_child(l)
+	var seat := CylinderMesh.new()  # the log the two of them sit on
+	seat.top_radius = 0.2
+	seat.bottom_radius = 0.22
+	seat.height = 2.1
+	var sl := MeshInstance3D.new()
+	sl.mesh = seat
+	sl.material_override = wood_mat
+	sl.position = Vector3(0, 0.2, CAMP_SEATS[0].z + 0.12)
+	sl.rotation.z = PI / 2.0
+	camp.add_child(sl)
+	# a ring of dark trees, mostly to the sides so the sky stays open
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.0
+	cone.bottom_radius = 1.6
+	cone.height = 5.5
+	cone.radial_segments = 7
+	var tree_mat := _camp_mat(Color(0.05, 0.08, 0.06), 0.0)
+	for k in 16:
+		var a := TAU * k / 16.0
+		if absf(wrapf(a - 1.5 * PI, -PI, PI)) < 0.55:
+			continue  # leave the view to the sky open
+		var r := 11.0 + fmod(k * 3.7, 6.0)
+		var t := MeshInstance3D.new()
+		t.mesh = cone
+		t.material_override = tree_mat
+		t.position = Vector3(cos(a) * r, 2.75 + fmod(k * 1.3, 1.2), sin(a) * r)
+		t.scale = Vector3.ONE * (0.8 + fmod(k * 0.37, 0.5))
+		camp.add_child(t)
+	# fire: flames, embers and a flickering warm light
+	var flame_mat := _glow_mat(Color(1, 1, 1), true)
+	flame_mat.vertex_color_use_as_albedo = true
+	flame_mat.albedo_texture = _soft_dot()
+	var flames := CPUParticles3D.new()
+	flames.mesh = _quad(0.5, flame_mat)
+	flames.amount = 40
+	flames.lifetime = 0.85
+	flames.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	flames.emission_sphere_radius = 0.16
+	flames.direction = Vector3.UP
+	flames.spread = 12.0
+	flames.gravity = Vector3(0, 1.4, 0)
+	flames.initial_velocity_min = 0.5
+	flames.initial_velocity_max = 1.0
+	flames.scale_amount_min = 0.6
+	flames.scale_amount_max = 1.2
+	var sc := Curve.new()
+	sc.add_point(Vector2(0, 0.7))
+	sc.add_point(Vector2(0.3, 1.0))
+	sc.add_point(Vector2(1, 0.15))
+	flames.scale_amount_curve = sc
+	var g := Gradient.new()
+	g.set_color(0, Color(2.2, 1.5, 0.6, 0.0))
+	g.set_color(1, Color(0.6, 0.08, 0.02, 0.0))
+	g.add_point(0.12, Color(1.8, 1.05, 0.38, 0.85))
+	g.add_point(0.55, Color(1.5, 0.42, 0.1, 0.6))
+	flames.color_ramp = g
+	flames.position = Vector3(0, 0.3, 0)
+	camp.add_child(flames)
+	var embers := CPUParticles3D.new()
+	embers.mesh = _quad(0.05, flame_mat)
+	embers.amount = 14
+	embers.lifetime = 2.4
+	embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	embers.emission_sphere_radius = 0.2
+	embers.direction = Vector3.UP
+	embers.spread = 30.0
+	embers.gravity = Vector3(0.2, 0.4, 0)
+	embers.initial_velocity_min = 0.9
+	embers.initial_velocity_max = 1.8
+	var ge := Gradient.new()
+	ge.set_color(0, Color(2.5, 1.4, 0.5, 1.0))
+	ge.set_color(1, Color(1.5, 0.3, 0.1, 0.0))
+	embers.color_ramp = ge
+	embers.position = Vector3(0, 0.5, 0)
+	camp.add_child(embers)
+	camp_light = OmniLight3D.new()
+	camp_light.light_color = Color(1.0, 0.58, 0.28)
+	camp_light.omni_range = 11.0
+	camp_light.position = Vector3(0, 0.9, 0)
+	camp.add_child(camp_light)
+	# stars: one MultiMesh of tiny quads on a dome
+	var star_mat := _glow_mat(Color(1, 1, 1), false)
+	star_mat.vertex_color_use_as_albedo = true
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _quad(1.0, star_mat)
+	mm.instance_count = 420
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for k in mm.instance_count:
+		var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.04, 1.0), rng.randf_range(-1, 1)).normalized()
+		var size := rng.randf_range(0.12, 0.42) * (1.8 if rng.randf() < 0.06 else 1.0)
+		var up := Vector3.UP if absf(d.y) < 0.98 else Vector3.FORWARD
+		mm.set_instance_transform(k, Transform3D(Basis.looking_at(d, up).scaled(Vector3.ONE * size), d * 95.0))
+		var b := rng.randf_range(0.8, 2.2)
+		mm.set_instance_color(k, Color(b, b, b * rng.randf_range(1.0, 1.25)))
+	var stars := MultiMeshInstance3D.new()
+	stars.multimesh = mm
+	camp.add_child(stars)
+	# what holding hands looks like: a warm light where the hands meet, and motes drifting up
+	var glow_mat := _glow_mat(Color(1.5, 1.1, 0.5), false)
+	var orb := SphereMesh.new()
+	orb.radius = 0.06
+	orb.height = 0.12
+	for i in 2:
+		var o := MeshInstance3D.new()
+		o.mesh = orb
+		o.material_override = glow_mat
+		o.visible = false
+		camp.add_child(o)
+		camp_glow.append(o)
+	camp_motes = _ring_parts(_quad(0.06, flame_mat), 18, 0.12, 2.2, Color(2.4, 1.8, 0.9))
+	camp_motes.position = (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.55, 0)
+	camp.add_child(camp_motes)
+	camp_lines = MeshInstance3D.new()
+	camp_lines.mesh = ImmediateMesh.new()
+	camp_lines_mat = _glow_mat(Color(1.6, 1.3, 0.7, 0.0), false)
+	camp_lines.material_override = camp_lines_mat
+	camp.add_child(camp_lines)
+	camp.visible = false
+
+
+## A round, soft-edged dot for fire particles.
+func _soft_dot() -> GradientTexture2D:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 1))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.35, Color(1, 1, 1, 0.75))
+	var t := GradientTexture2D.new()
+	t.gradient = g
+	t.fill = GradientTexture2D.FILL_RADIAL
+	t.fill_from = Vector2(0.5, 0.5)
+	t.fill_to = Vector2(1.0, 0.5)
+	t.width = 64
+	t.height = 64
+	return t
+
+
+func _camp_mat(c: Color, emit: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 1.0
+	if emit > 0.0:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = emit
+	return m
+
+
+## Unshaded, additive and not fogged: fire, stars, lanterns and the constellation lines.
+func _glow_mat(c: Color, billboard: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = false
+	m.disable_fog = true
+	m.albedo_color = c
+	if billboard:
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	return m
+
+
+## Where lantern k ends up: a point of the level's constellation, high over the fire.
+static func _star_point(k: int) -> Vector3:
+	var p: Vector2 = LEAF[k]
+	return CAMP_AT + Vector3(p.x * 1.7, 8.5 + p.y * 1.1, -30.0)
+
+
+func _enter_camp() -> void:
+	if camp == null:
+		_build_camp()
+	camp_on = true
+	camp_t = 0.0
+	lines_t = -1.0
+	camp.visible = true
+	for l in camp_lanterns:
+		l.node.queue_free()
+	camp_lanterns.clear()
+	(camp_lines.mesh as ImmediateMesh).clear_surfaces()
+	for i in 2:
+		heroes[i].position = CAMP_AT + CAMP_SEATS[i]
+		heroes[i].rotation.y = PI + (-0.3 if i == Combat.ASH else 0.3)
+		anims[i].set_base("Sitting_Idle")
+	for t in trails:
+		t.t = 0.0
+	Look.apply(CAMP_LOOK, env, sun, lamp_mats)
+	cam.fov = 55.0
+	partner_target = {}
+
+
+func _exit_camp() -> void:
+	if not camp_on:
+		return
+	camp_on = false
+	camp.visible = false
+	hold_on = false
+	cam.fov = 50.0
+	curse = -1.0  # _draw_stage puts the park's look back
+	hud.set_camp(false)
+	partner_target = {}
+	for i in 2:
+		heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
+		anims[i].set_base("Idle")
+
+
+func _camp_frame(delta: float) -> void:
+	camp_t += delta
+	var holding := [snap.size() > 30 and bool(snap[29]), snap.size() > 30 and bool(snap[30])]
+	var both: bool = holding[0] and holding[1]
+	var lit: int = int(snap[28]) if snap.size() > 28 else 0
+	# hold Space; a window you are not in holds by itself (one-PC tests), and the solo partner holds with you
+	var typing := hud.code_edit.has_focus()
+	var want := autoplay or not get_window().has_focus() or (not typing and Input.is_key_pressed(KEY_SPACE))
+	if want != hold_on:
+		hold_on = want
+		_send_act("hold_on" if hold_on else "hold_off")
+	if not net.online and not is_client():
+		combat.set_hold(other(), hold_on)
+	for i in 2:
+		heroes[i].position = CAMP_AT + CAMP_SEATS[i]
+		anims[i].set_base("Sitting_Idle")
+		anims[i].process(delta)
+	var mid: Vector3 = (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.55, 0)  # in the camp's own space
+	for i in 2:
+		var o: MeshInstance3D = camp_glow[i]
+		o.visible = holding[i]
+		o.position = mid if both else mid + Vector3(-0.2 if i == Combat.ASH else 0.2, 0, 0)
+		o.scale = Vector3.ONE * ((1.0 + 0.15 * sin(camp_t * 5.0)) if both else 0.6)
+	camp_motes.emitting = both and lit < Combat.LANTERNS
+	camp_light.light_energy = 2.3 + 0.35 * sin(camp_t * 11.0) + 0.25 * sin(camp_t * 6.3 + 1.7) + randf_range(-0.12, 0.12)
+	# lanterns drift up and settle as stars (counted from the snapshot, so a late joiner sees them too)
+	while camp_lanterns.size() < mini(lit, Combat.LANTERNS):
+		_send_lantern(camp_lanterns.size() + 1)
+	if lit >= Combat.LANTERNS and lines_t < 0.0:
+		lines_t = 0.0
+	for l in camp_lanterns:
+		l.t = minf(1.0, l.t + delta / 5.0)
+		var e := ease(l.t, -1.8)
+		var p: Vector3 = l.from.lerp(l.to, e)
+		p.x += sin(l.t * TAU + l.phase) * 0.7 * (1.0 - l.t)
+		l.node.position = p
+		l.node.scale = Vector3.ONE * lerpf(1.0, 3.2, e)
+	if lines_t >= 0.0:
+		lines_t += delta
+		_draw_lines()
+	if lit >= Combat.LANTERNS:
+		hud.set_camp(true, "Enter: play Cubbon Park again   ·   Mumbai is next in development")
+	else:
+		hud.set_camp(true, "Hold SPACE together to hold hands        %s %s     %s %s        Lanterns  %d / %d" % [
+			NAMES[0], "holding" if holding[0] else "...", NAMES[1], "holding" if holding[1] else "...", lit, Combat.LANTERNS])
+	_camp_camera(delta)
+
+
+func _camp_camera(_delta: float) -> void:
+	var sway := sin(camp_t * 0.12) * 0.7
+	cam.position = CAMP_AT + Vector3(1.3 + sway, 1.25, 5.9)
+	cam.look_at(CAMP_AT + Vector3(sway * 0.3, 3.9, -30.0), Vector3.UP)
+
+
+func _send_lantern(n: int) -> void:
+	var m := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.22, 0.3, 0.22)
+	m.mesh = box
+	m.material_override = _glow_mat(Color(1.7, 1.1, 0.45), false)
+	camp.add_child(m)
+	var from: Vector3 = CAMP_AT + (CAMP_SEATS[0] + CAMP_SEATS[1]) * 0.5 + Vector3(0, 0.7, 0)
+	m.global_position = from
+	camp_lanterns.append({"node": m, "t": 0.0, "from": from - CAMP_AT, "to": _star_point(n - 1) - CAMP_AT, "phase": n * 1.3})
+
+
+## The constellation's lines draw in one by one once the last lantern is up.
+func _draw_lines() -> void:
+	var im := camp_lines.mesh as ImmediateMesh
+	im.clear_surfaces()
+	var shown := clampf((lines_t - 3.0) / 0.3, 0.0, LEAF_LINES.size() / 2.0)
+	if shown <= 0.0:
+		return
+	camp_lines_mat.albedo_color.a = 0.85
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for s in int(ceil(shown)):
+		var a: Vector3 = _star_point(LEAF_LINES[s * 2]) - CAMP_AT
+		var b: Vector3 = _star_point(LEAF_LINES[s * 2 + 1]) - CAMP_AT
+		b = a.lerp(b, clampf(shown - s, 0.0, 1.0))
+		var side := Vector3(-(b - a).y, (b - a).x, 0).normalized() * 0.07
+		for v in [a - side, a + side, b + side, a - side, b + side, b - side]:
+			im.surface_add_vertex(v)
+	im.surface_end()
 
 
 # ---------------------------------------------------------------- world (as in the G1 spike)
