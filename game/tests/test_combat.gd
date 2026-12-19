@@ -38,7 +38,7 @@ func _init() -> void:
 	var total := 0
 	for st in Combat.STAGES:
 		for w in st.waves:
-			total += w[0] + w[1] + w[2] + w[3]
+			total += Combat.wave_kinds(w).size()
 	var kills_total := 0
 	for f in 30 * 1500:
 		for i in 2:
@@ -56,6 +56,9 @@ func _init() -> void:
 		c.set_revive(1, c.heroes[0].down)
 		if c.heroes[1].hp < 50 or c.heroes[0].hp < 70:
 			c.drink(1)
+		if not c.puzzle.is_empty() and f % 8 == 0:  # bot Ana walks to the puzzle and keys it in
+			c.set_hero_pos(1, c.puzzle.pos)
+			c.puzzle_key(1, c.puzzle.seq[c.puzzle.at])
 		for id in c.pickups.keys():  # bots collect potions instantly
 			c.potions += 1
 			c.pickups.erase(id)
@@ -660,11 +663,207 @@ func _init() -> void:
 	check(Save.reach(0).furthest == 1, "replaying Cubbon does not lock Mumbai again")
 	check(Save.reach(9).furthest == Combat.LEVELS.size() - 1, "the save never points past the last level")
 	Save.set_mute(true)
-	check(Save.read().mute and Save.read().furthest == 1, "music off is remembered with the progress")
+	check(Save.read().mute and Save.read().furthest == Combat.LEVELS.size() - 1, "music off is remembered with the progress")
 	Save.write(keep_save)
 	var mu := Music.new()
 	check(mu.tracks("no_such_scene").is_empty(), "a scene with no music folder is silent, not an error")
 	mu.free()
+
+
+	# 13. build 16: Manali and Hampi, puzzles, the injured chapter, new weapons and powers, the escape and the choice
+	check(Combat.LEVELS.size() == 4 and Combat.wave_kinds({Combat.WOLF: 2, Combat.BEAR: 1, "pin": true}).size() == 3,
+		"four levels; dictionary waves list their kinds")
+	var bad_kinds := 0
+	for l in 4:
+		for st in Combat.LEVELS[l].stages:
+			for w in st.waves:
+				for kind in Combat.wave_kinds(w):
+					bad_kinds += int(kind < 0 or kind >= Combat.KINDS.size())
+	check(bad_kinds == 0 and Combat.KINDS.size() == 21 and Combat.KIND_NAMES.size() == 21, "every wave's kinds exist (21 kinds)")
+	# a puzzle wave ends only when Ana has solved it; a wrong key starts the lock again
+	c = fresh()
+	c.start_level(2)
+	c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+	c.puzzle_at = Vector2(0, -8)
+	c.wave = 0
+	c.timer = 0.0
+	c.step(0.05)
+	check(c.wave == 1 and not c.puzzle.is_empty() and c.puzzle.kind == "ice", "Manali stage 1 wave 2 opens the ice puzzle")
+	c.to_spawn.clear()
+	c.enemies.clear()
+	c.step(0.05)
+	check(c.state == "fight" and c.wave_live, "the wave stays open while the puzzle is unsolved")
+	c.puzzle_key(1, c.puzzle.seq[0])
+	check(c.puzzle.at == 0, "keys only count when Ana stands at the puzzle")
+	c.set_hero_pos(1, c.puzzle.pos)
+	c.puzzle_key(1, (c.puzzle.seq[0] + 1) % 4)
+	check(c.puzzle.at == 0, "a wrong key resets the lock")
+	var locks := 0
+	for n in 40:
+		if c.puzzle.is_empty():
+			break
+		var before_done: int = c.puzzle.done
+		c.puzzle_key(1, c.puzzle.seq[c.puzzle.at])
+		if c.puzzle.is_empty() or c.puzzle.done > before_done:
+			locks += 1
+	check(c.puzzle.is_empty() and locks == Combat.PUZZLE_LOCKS, "three locks open the puzzle")
+	c.step(0.05)
+	check(not c.wave_live, "the wave ends once the puzzle is solved and the field is clear")
+	# the injured chapter: the hero who did less is pinned for two waves, can't move or attack, takes half damage
+	c = fresh()
+	c.start_level(2)
+	c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+	c.stage = 1
+	c.start_stage(true)
+	c.contribution = [500.0, 120.0]
+	c.timer = 0.0
+	c.step(0.05)
+	check(c.pinned == Combat.ANA, "Manali stage 2: the lower share (Ana) is pinned in the cave")
+	var pp: Vector2 = c.heroes[1].pos
+	c.set_hero_pos(1, pp + Vector2(3, 0))
+	c.heroes[1].cool = 0.0
+	var nshots: int = c.shots.size()
+	c.act(1, "cards", Vector2(1, 0))
+	check(c.heroes[1].pos == pp and c.shots.size() == nshots, "a pinned hero can't move or attack")
+	c._hurt(1, 20.0)
+	check(is_equal_approx(c.heroes[1].hp, Combat.HERO_HP[1] - 10.0), "a pinned hero takes half damage")
+	c.to_spawn.clear()
+	c.enemies.clear()
+	for n in 2:
+		c.wave_live = true
+		c.step(0.05)
+		c.timer = 0.0
+		c.step(0.05)
+		c.to_spawn.clear()
+		c.enemies.clear()
+	check(c.pinned == -1 and c.wave == 2, "the reunion: free again when the third wave starts")
+	# stone skin: cards barely scratch a guardian, the stick and a rocket hit it properly
+	c = fresh()
+	c.start_level(3)
+	c.timer = 99.0
+	c.wave_live = true
+	var gid := c.spawn(Combat.GUARDIAN, c.heroes[1].pos + Vector2(0, -4))
+	c._damage(gid, 100.0, 1, Vector2.ZERO, 0.0, true, false, "cards")
+	var after_cards: float = c.enemies[gid].hp
+	c._damage(gid, 100.0, 0, Vector2.ZERO, 0.0, true, false, "stick")
+	check(is_equal_approx(after_cards, 260.0 - 35.0) and is_equal_approx(c.enemies[gid].hp, after_cards - 100.0), "stone skin: 35% from cards, full from the stick")
+	# new weapons: fire cone, ice fan that slows, rocket blast, gun; each only from its level
+	c = fresh()
+	c.timer = 99.0
+	c.wave_live = true
+	c.heroes[0].cool = 0.0
+	c.act(0, "fire", Vector2(0, -1))
+	check(c.heroes[0].cool == 0.0, "the fire is locked before Manali")
+	c.start_level(2)
+	var fid := c.spawn(Combat.TREKKER, c.heroes[0].pos + Vector2(0, -3))
+	c.enemies[fid].wp = false
+	c.act(0, "fire", Vector2(0, -1))
+	check(c.enemies[fid].hp < Combat.KINDS[Combat.TREKKER].hp, "the fire burns what is in front")
+	c.heroes[1].cool = 0.0
+	var iid := c.spawn(Combat.WOLF, c.heroes[1].pos + Vector2(0, -4))
+	c.enemies[iid].wp = false
+	c.act(1, "ice", Vector2(0, -1))
+	check(c.shots.size() == 3, "the ice throws a fan of three shards")
+	for n in 10:
+		c._move_shots(0.05)
+	check(not c.enemies.has(iid) or c.enemies[iid].slow > 0.0, "an ice shard slows what it hits")
+	c.start_level(3)
+	c.enemies.clear()
+	c.shots.clear()
+	var r1 := c.spawn(Combat.MONK, c.heroes[0].pos + Vector2(0, -6))
+	var r2 := c.spawn(Combat.MONK, c.heroes[0].pos + Vector2(1.5, -6.5))
+	c.enemies[r1].wp = false
+	c.enemies[r2].wp = false
+	c.heroes[0].cool = 0.0
+	c.act(0, "rocket", Vector2(0, -1))
+	for n in 20:
+		c._move_shots(0.05)
+	check((not c.enemies.has(r1) or c.enemies[r1].hp < 85.0) and (not c.enemies.has(r2) or c.enemies[r2].hp < 85.0), "a rocket's blast hits the enemy next to the one it struck")
+	c.heroes[1].cool = 0.0
+	c.act(1, "gun", Vector2(0, -1))
+	check(c.shots.size() == 1 and c.heroes[1].cool > 0.0, "the gun fires")
+	# every level's powers work (and cost meter)
+	for l in 4:
+		c = fresh()
+		c.start_level(l)
+		c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+		c.timer = 99.0
+		c.wave_live = true
+		for i in 2:
+			for slot in 2:
+				c.enemies.clear()
+				var pid := c.spawn(Combat.MONK, c.heroes[i].pos + Vector2(0, -3))
+				c.enemies[pid].wp = false
+				c.heroes[i].meter = Combat.METER_MAX
+				c.heroes[i].cool = 0.0
+				var key: String = Combat.powers_for(l, i)[slot]
+				c.power(i, slot, Vector2(0, -3))
+				for n in 40:
+					c.step(0.05)
+				check(c.heroes[i].meter < Combat.METER_MAX, "level %d power %s fires" % [l + 1, key])
+	# the masked man escapes the Manali peak at 25%; the stage (and the level) then ends
+	c = fresh()
+	c.start_level(2)
+	c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+	c.stage = 2
+	c.start_stage(true)
+	c.wave = 1
+	c.wave_live = true
+	c.timer = 99.0
+	var sid := c.spawn(Combat.SUIT, Vector2(0, -5))
+	c.spawn(Combat.WRAITH, Vector2(5, -5))
+	c._damage(sid, Combat.KINDS[Combat.SUIT].hp * 0.8, 0, Vector2.ZERO, 0.0)
+	var esc := false
+	for ev in c.events:
+		esc = esc or ev[0] == "escape"
+	c.step(0.05)
+	check(esc and c.enemies.is_empty() and c.state == "clear", "the masked man escapes at 25% and Manali is clear")
+	# the choice: matching "She stays" -> Ana's spirit, Ash finishes him -> good ending
+	var finals := {}
+	for pair in [[1, 1], [0, 2], [2, 2], [3, 3]]:
+		c = fresh()
+		c.start_level(3)
+		c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+		c.stage = 2
+		c.start_stage(true)
+		c.wave = 1
+		c.wave_live = true
+		c.timer = 99.0
+		var kid := c.spawn(Combat.GIANT, Vector2(0, -5))
+		c.enemies[kid].wp = false
+		c._damage(kid, Combat.KINDS[Combat.GIANT].hp * 0.95, 0, Vector2.ZERO, 0.0, true, false, "stick")
+		check(c.state == "choice" and c.enemies.size() == 1, "at 10%% he stops and the choice appears (%s)" % str(pair))
+		c.choose(0, pair[0])
+		check(c.state == "choice", "one pick alone waits for the other")
+		c.choose(1, pair[1])
+		if pair == [1, 1]:
+			check(c.state == "fight" and c.heroes[1].spirit and c.finale, "She stays: Ana becomes a spirit, the fight goes on")
+			c._hurt(1, 50.0)
+			check(c.heroes[1].hp == Combat.HERO_HP[1], "a spirit can't be hurt")
+			c._damage(kid, 5000.0, 0, Vector2.ZERO, 0.0, true, false, "stick")
+		else:
+			check(c.state == "villain" and not c.villain.is_empty(), "%s: play as him" % str(pair))
+			var e: Dictionary = c.enemies[kid]
+			if c.villain.goal == "potion":
+				for n in 200:
+					c.villain_move((Combat.POTION_AT - e.pos).normalized() if e.pos.distance_to(Combat.POTION_AT) > 0.5 else Vector2.ZERO)
+					c.step(0.05)
+			elif c.villain.goal == "puppet":
+				for n in 200:
+					for i in 2:
+						c.set_hero_pos(i, e.pos + Vector2(1.0 if i == 0 else -1.0, 0.5))
+					c.step(0.05)
+			else:
+				e.pos = c.heroes[0].pos + Vector2(0, -6)
+				for n in 20:
+					c.villain.cool = 0.0
+					c.villain_fire(c.heroes[n % 2].pos)
+					for m in 20:
+						c.step(0.05)
+		finals[str(pair)] = c.ending
+	print("  endings: %s" % str(finals))
+	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_potion" and finals.get("[2, 2]") == "villain_puppet"
+		and finals.get("[3, 3]") == "villain_kill", "all four kinds of ending can be reached")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

@@ -7,3 +7,6 @@ THIEF = ["Idle_Loop", "Walk_Loop", "Sprint_Loop", "Crouch_Fwd_Loop", "Crouch_Idl
          "Punch_Cross", "Roll", "PickUp_Table", "Hit_Chest", "Death01"]
 NINJA = ["Idle_Loop", "Sprint_Loop", "Punch_Jab", "Punch_Cross", "Sword_Attack", "Hit_Chest", "Death01"]
 MANAGER = ["Idle_Loop", "Walk_Loop", "OverhandThrow", "Punch_Cross", "Hit_Chest", "Death01"]
+CASTER = ["Idle_Loop", "Walk_Loop", "Spell_Simple_Shoot", "Hit_Chest", "Death01"]
+VILLAIN = ["Idle_Loop", "Walk_Loop", "Sprint_Loop", "OverhandThrow", "Punch_Cross", "Sword_Attack", "Spell_Simple_Shoot",
+           "Hit_Chest", "Death01"]

@@ -15,7 +15,21 @@ const DRONE := 5      # Mumbai: the lab's security drones; hover, then fire a bo
 const NINJA := 6      # Mumbai: the villain's shadow security; mark a lane, then dash down it
 const RIOT := 7       # Mumbai: turned riot police; the shield soaks up hits from the front
 const MANAGER := 8    # Mumbai mini-boss: the IT manager; laptops, meeting invites, corporate lines
-const KIND_NAMES := ["jogger", "thief", "dog", "brute", "commuter", "drone", "ninja", "riot brute", "IT manager"]
+const TREKKER := 9     # Manali: frozen zombie trekkers; slow, tough, hit hard
+const WOLF := 10       # Manali: snow wolves, in packs
+const BEAR := 11       # Manali: bears; a heavy swipe and a short charge
+const WRAITH := 12     # Manali: the ice wraith; floats at range and throws ice bolts down a lane
+const ALPHA := 13      # Manali stage-2 mini-boss: the white alpha bear; slams, charges, howls in wolves
+const SUIT := 14       # Manali stage 3: the masked man in his tech suit; escapes through a portal at 25%
+const MONK := 15       # Hampi: monks of a made-up order (the Hollow Bell); quick staff strikes
+const GUARDIAN := 16   # Hampi: stone guardian statues; stone skin (only heavy hits and the laser bite)
+const MONKEY := 17     # Hampi: cursed monkeys; fast, they go for Ana's bag
+const ELITE := 18      # Hampi: elite ninjas who followed him; dash down a lane
+const COLOSSUS := 19   # Hampi stage-2 mini-boss: the stone colossus at the fort gate
+const GIANT := 20      # Hampi stage 3: the masked man, huge and part-stone; at 10% the heroes must choose
+const KIND_NAMES := ["jogger", "thief", "dog", "brute", "commuter", "drone", "ninja", "riot brute", "IT manager",
+	"trekker", "wolf", "bear", "ice wraith", "alpha bear", "masked man", "monk", "stone guardian", "monkey", "elite ninja",
+	"stone colossus", "masked giant"]
 ## windup: seconds an enemy telegraphs before its hit lands; step out of the red marker to dodge.
 const KINDS := [
 	{"hp": 70.0, "speed": 3.0, "dmg": 14.0, "reach": 1.4, "cool": 1.2, "radius": 0.4, "windup": 0.7},   # zombie jogger
@@ -41,27 +55,81 @@ const KINDS := [
 		"charge_windup": 0.8, "charge_speed": 16.0, "charge_len": 12.0, "charge_dmg": 30.0, "charge_cool": 7.0, "charge_min": 5.0,
 		"grid_cool": 15.0, "grid_n": 5, "grid_step": 2.6, "grid_t": 1.5, "grid_dmg": 22.0,
 		"summon_cool": 13.0, "summon_kind": COMMUTER, "summon_n": 4, "name": "The IT manager"},
+	# ---- Manali (build 16)
+	{"hp": 110.0, "speed": 2.6, "dmg": 18.0, "reach": 1.4, "cool": 1.3, "radius": 0.42, "windup": 0.75},  # frozen trekker
+	{"hp": 45.0, "speed": 6.6, "dmg": 9.0, "reach": 1.1, "cool": 0.85, "radius": 0.4, "windup": 0.35, "pack": true},  # snow wolf
+	{"hp": 300.0, "speed": 3.2, "dmg": 30.0, "reach": 1.9, "cool": 1.6, "radius": 0.75, "windup": 0.85,  # bear
+		"charge_windup": 0.7, "charge_speed": 13.0, "charge_len": 8.0, "charge_dmg": 26.0, "charge_cool": 6.0, "charge_min": 3.5},
+	{"hp": 70.0, "speed": 3.2, "dmg": 14.0, "reach": 0.0, "cool": 2.2, "radius": 0.45, "windup": 0.8,  # ice wraith
+		"ranged": true, "range": 13.0, "keep": 9.0},
+	{"hp": 2600.0, "speed": 3.0, "dmg": 38.0, "reach": 2.8, "cool": 1.4, "radius": 1.0, "windup": 0.95, "boss": true,  # alpha bear
+		"charge_windup": 0.8, "charge_speed": 16.0, "charge_len": 12.0, "charge_dmg": 32.0, "charge_cool": 5.5,
+		"summon_cool": 13.0, "summon_kind": WOLF, "summon_n": 3, "name": "The white alpha bear"},
+	# the masked man in his suit: cryo grenades onto circles, a dash, an ice floor that cracks in two halves, wraiths
+	{"hp": 5000.0, "speed": 2.8, "dmg": 34.0, "reach": 2.2, "cool": 1.2, "radius": 0.6, "windup": 0.7, "boss": true,
+		"throw_cool": 2.4, "throw_windup": 0.5, "throw_time": 1.0, "throw_r": 1.9, "throw_dmg": 24.0, "barrage": 3, "throw_look": "ice",
+		"charge_windup": 0.7, "charge_speed": 18.0, "charge_len": 12.0, "charge_dmg": 28.0, "charge_cool": 6.0, "charge_min": 5.0,
+		"grid_cool": 16.0, "grid_n": 5, "grid_step": 2.6, "grid_t": 1.5, "grid_dmg": 24.0,
+		"summon_cool": 14.0, "summon_kind": WRAITH, "summon_n": 2, "escape": 0.25, "name": "The masked man"},
+	# ---- Hampi (build 16)
+	{"hp": 85.0, "speed": 4.0, "dmg": 15.0, "reach": 1.6, "cool": 1.0, "radius": 0.4, "windup": 0.5},  # monk
+	{"hp": 260.0, "speed": 2.0, "dmg": 28.0, "reach": 1.8, "cool": 1.7, "radius": 0.6, "windup": 0.95, "stone": 0.35},  # guardian
+	{"hp": 38.0, "speed": 6.0, "dmg": 8.0, "reach": 1.0, "cool": 0.7, "radius": 0.32, "windup": 0.3, "thief": true},  # monkey
+	{"hp": 95.0, "speed": 5.2, "dmg": 20.0, "reach": 1.4, "cool": 1.1, "radius": 0.4, "windup": 0.35,  # elite ninja
+		"charge_windup": 0.5, "charge_speed": 19.0, "charge_len": 10.0, "charge_dmg": 18.0, "charge_cool": 4.0, "charge_min": 3.5},
+	{"hp": 4200.0, "speed": 2.2, "dmg": 42.0, "reach": 3.2, "cool": 1.6, "radius": 1.3, "windup": 1.0, "boss": true, "stone": 0.5,
+		"throw_cool": 3.0, "throw_windup": 0.7, "throw_time": 1.3, "throw_r": 2.2, "throw_dmg": 30.0, "barrage": 2, "throw_look": "rock",
+		"charge_windup": 1.0, "charge_speed": 14.0, "charge_len": 12.0, "charge_dmg": 36.0, "charge_cool": 7.0, "charge_min": 5.0,
+		"summon_cool": 15.0, "summon_kind": GUARDIAN, "summon_n": 2, "name": "The stone colossus"},
+	{"hp": 8000.0, "speed": 2.6, "dmg": 44.0, "reach": 3.4, "cool": 1.3, "radius": 1.2, "windup": 0.85, "boss": true, "stone": 0.6,
+		"throw_cool": 2.6, "throw_windup": 0.55, "throw_time": 1.2, "throw_r": 2.3, "throw_dmg": 30.0, "barrage": 4, "throw_look": "rock",
+		"charge_windup": 0.8, "charge_speed": 17.0, "charge_len": 14.0, "charge_dmg": 34.0, "charge_cool": 6.0, "charge_min": 5.0,
+		"grid_cool": 14.0, "grid_n": 5, "grid_step": 2.8, "grid_t": 1.4, "grid_dmg": 28.0,
+		"summon_cool": 12.0, "summon_kind": MONK, "summon_n": 3, "choice": 0.1, "name": "The masked man, turned to stone"},
 ]
-## the IT manager's lines (Yash's own first four), shown as speech bubbles
 const MANAGER_LINES := ["What is the status, team?", "Leave not approved.", "No promotion this year.", "No salary hike.",
 	"Let's take this offline.", "Per my last email...", "Can we close this by EOD?", "Why are you not on the call?"]
 const INVITE_LINE := "Meeting invite sent. Attendance is mandatory!"
 const RAGE_LINE := "Mandatory weekend work for everyone!"
 const DEADLINE_LINE := "The deadline is TODAY!"
 const GRID_LINE := "Time for your performance review!"
+## What the bosses say (speech bubbles). The villain stays nameless in play.
+const BOSS_LINES := {
+	MANAGER: {"idle": MANAGER_LINES, "summon": INVITE_LINE, "rage": RAGE_LINE, "charge": DEADLINE_LINE, "grid": GRID_LINE},
+	SUIT: {"idle": ["You can't save them all.", "The system made me. I'm only returning the favour.", "Run, little heroes.",
+			"She would have lived, if they had listened.", "Every puppet was someone who trusted them."],
+		"summon": "Blizzard, rise!", "rage": "Enough games!", "charge": "Out of my way!", "grid": "The ice remembers everything.",
+		"escape": "This isn't over. Hampi is where it began... and where it ends."},
+	GIANT: {"idle": ["The curse was always waiting here.", "Look at me. This is what they made.", "I only wanted her back.",
+			"One of you will stay. That is the price."],
+		"summon": "Rise, my order!", "rage": "I am the stone now!", "charge": "Kneel!", "grid": "The fort will bury you.",
+		"choice": "Choose, then. One of you... or neither."},
+}
+## the IT manager's lines (Yash's own first four), shown as speech bubbles
 const BOLT_SPEED := 14.0     # a drone's bolt flies straight down the lane it marked
 const CHARGE_COS := 0.985    # the charge lane drawn as a thin wedge
 const STRIKE_COS := 0.2      # an enemy hit covers a wide cone in front of it
 ## stun: how long a hit staggers an enemy; a stagger also cancels its wind-up (cards don't stagger).
 const WEAPONS := {
 	# the stick out-reaches every Cubbon enemy by about a metre, swings wide and knocks back
-	"stick": {"hero": ASH, "dmg": 36.0, "cool": 0.36, "reach": 2.5, "arc": 0.1, "stun": 0.45, "knock": 1.0},  # arc: min cos of the swing
-	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.75, "range": 12.0, "lob": true, "splash": 1.1, "stun": 0.2},
+	"stick": {"hero": ASH, "dmg": 36.0, "cool": 0.36, "reach": 2.5, "arc": 0.1, "stun": 0.45, "knock": 1.0, "heavy": true},  # arc: min cos
+	"stones": {"hero": ASH, "dmg": 22.0, "cool": 0.75, "range": 12.0, "lob": true, "splash": 1.1, "stun": 0.2, "heavy": true},
 	"cards": {"hero": ANA, "dmg": 13.0, "cool": 0.28, "speed": 24.0, "range": 16.0, "stun": 0.0},
 	# Mumbai (level 2 on): tech stolen from the villain's lab
 	"laser": {"hero": ASH, "dmg": 20.0, "cool": 0.32, "range": 14.0, "speed": 40.0, "pierce": 3, "stun": 0.1, "level": 1},
 	"shock": {"hero": ANA, "dmg": 15.0, "cool": 0.7, "range": 9.0, "chain": 3, "hop": 4.5, "stun": 0.35, "level": 1,
 		"pierce_shield": true},  # the spark jumps round riot shields
+	# Manali (level 3 on): the curse's own fire and ice, turned against him
+	"fire": {"hero": ASH, "dmg": 13.0, "cool": 0.16, "reach": 4.6, "arc": 0.55, "stun": 0.08, "cone": true, "level": 2},
+	"ice": {"hero": ANA, "dmg": 11.0, "cool": 0.5, "speed": 22.0, "range": 13.0, "fan": 3, "spread": 0.2, "slow": 1.6, "stun": 0.0, "level": 2},
+	# Hampi (level 4): a rocket launcher and a light machine gun
+	"rocket": {"hero": ASH, "dmg": 30.0, "cool": 1.1, "speed": 18.0, "range": 18.0, "explode": 2.6, "blast": 62.0, "stun": 0.6,
+		"heavy": true, "level": 3},
+	"gun": {"hero": ANA, "dmg": 8.0, "cool": 0.11, "speed": 34.0, "range": 16.0, "jitter": 0.07, "stun": 0.0, "level": 3},
+	# not hand-held: what powers throw (hero -1, so act() refuses them)
+	"avalanche": {"hero": -1, "dmg": 85.0, "splash": 3.4, "stun": 1.4, "heavy": true},
+	"star": {"hero": -1, "dmg": 110.0, "splash": 3.2, "stun": 1.0, "heavy": true},
+	"rocket_lob": {"hero": -1, "dmg": 45.0, "splash": 2.0, "stun": 0.5, "heavy": true},
 }
 const HERO_HP := [150.0, 100.0]
 const HERO_RADIUS := 0.45
@@ -69,15 +137,47 @@ const HERO_RADIUS := 0.45
 const STAGES := [
 	{"name": "Morning in Cubbon Park", "waves": [[5, 1, 0, 0], [7, 3, 0, 0], [10, 5, 0, 0]]},
 	{"name": "Stray dogs", "waves": [[3, 2, 4, 0], [4, 3, 8, 0], [5, 4, 12, 0]]},
-	{"name": "The glasshouse gardener", "waves": [[5, 3, 4, 0], [3, 0, 4, 1]]},
+	{"name": "The glasshouse gardener", "waves": [{JOGGER: 5, THIEF: 3, DOG: 4, "puzzle": "vines"}, [3, 0, 4, 1]]},
 ]
 ## waves: how many of each kind, in KINDS order (jogger, thief, dog, brute, commuter, drone)
 const MUMBAI_STAGES := [
 	{"name": "Rush hour at Andheri station", "waves": [[0, 0, 0, 0, 8, 0], [0, 0, 0, 0, 10, 2], [0, 0, 0, 0, 12, 4]]},
-	{"name": "Shadows on the skywalk", "waves": [[0, 0, 0, 0, 5, 0, 3, 0], [0, 0, 0, 0, 6, 1, 4, 1], [0, 0, 0, 0, 6, 2, 5, 2]]},
+	{"name": "Shadows on the skywalk", "waves": [[0, 0, 0, 0, 5, 0, 3, 0], {COMMUTER: 6, DRONE: 1, NINJA: 4, RIOT: 1, "puzzle": "wires"},
+		[0, 0, 0, 0, 6, 2, 5, 2]]},
 	{"name": "The IT manager's all-hands", "waves": [[0, 0, 0, 0, 6, 2, 3, 1], [0, 0, 0, 0, 3, 0, 2, 0, 1]]},
 ]
-const LEVELS := [{"name": "Cubbon Park", "stages": STAGES}, {"name": "Mumbai", "stages": MUMBAI_STAGES}]
+## build 16: a wave can also be a Dictionary {kind: count, "puzzle": kind, "pin": true}.
+const MANALI_STAGES := [
+	{"name": "The blizzard climb", "waves": [{TREKKER: 6, WOLF: 4}, {TREKKER: 6, WOLF: 4, WRAITH: 1, "puzzle": "ice"},
+		{TREKKER: 8, WOLF: 8, BEAR: 1, WRAITH: 2}]},
+	{"name": "The cave trap", "waves": [{TREKKER: 6, WOLF: 4, "pin": true}, {TREKKER: 6, WOLF: 4, BEAR: 1},
+		{WOLF: 4, BEAR: 1, WRAITH: 2}, {WOLF: 4, ALPHA: 1}]},
+	{"name": "The peak", "waves": [{TREKKER: 6, WRAITH: 3, BEAR: 1}, {TREKKER: 3, WRAITH: 2, SUIT: 1}]},
+]
+const HAMPI_STAGES := [
+	{"name": "Dusk at the stone bazaar", "waves": [{MONK: 6, MONKEY: 4}, {MONK: 6, MONKEY: 6, GUARDIAN: 1},
+		{MONK: 8, MONKEY: 6, GUARDIAN: 2, ELITE: 2}]},
+	{"name": "The fort gate", "waves": [{MONK: 5, MONKEY: 4, GUARDIAN: 1, "puzzle": "wheel"}, {MONK: 6, ELITE: 3, GUARDIAN: 2},
+		{MONKEY: 4, MONK: 3, COLOSSUS: 1}]},
+	{"name": "The storm", "waves": [{ELITE: 4, MONK: 6, GUARDIAN: 2}, {ELITE: 2, MONK: 2, GIANT: 1}]},
+]
+const LEVELS := [{"name": "Cubbon Park", "stages": STAGES}, {"name": "Mumbai", "stages": MUMBAI_STAGES},
+	{"name": "Manali", "stages": MANALI_STAGES}, {"name": "Hampi", "stages": HAMPI_STAGES}]
+## Ana's puzzles (plan doc): an arrow-key sequence per lock, 3 locks, while Ash holds them off.
+const PUZZLES := {"vines": "Untangle the vines on the gate", "wires": "Hack the wires", "ice": "Slide the ice blocks",
+	"wheel": "Turn the stone symbol wheel"}
+const PUZZLE_LOCKS := 3
+const PUZZLE_RANGE := 2.4
+const PUZZLE_TRICKLE := 5.0     # while the puzzle is open, a straggler walks in this often
+const PIN_WAVES := 2            # the injured chapter: pinned under the ice for two waves
+const PIN_TAKEN := 0.5
+## The choice (plan doc): both lock an answer in secret.
+const PICKS := ["He stays", "She stays", "Both live", "Both die"]
+const VILLAIN_HP := 3000.0
+const VILLAIN_SPEED := 4.4
+const POTION_AT := Vector2(0, -4)  # the invincibility potion, in the middle of the fort courtyard
+const POTION_TIME := 4.0
+const PUPPET_TIME := 2.0
 const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
 const WAVE_GAP := 4.0
 const SPAWN_GAP := 0.6
@@ -99,9 +199,28 @@ const POWERS := {
 	"volley": {"hero": ASH, "name": "Stone volley", "cost": 50.0, "stones": 7, "spread": 2.6, "range": 11.0},
 	"vines": {"hero": ANA, "name": "Vine trap", "cost": 50.0, "radius": 3.2, "time": 4.5, "range": 13.0},
 	"bloom": {"hero": ANA, "name": "Healing bloom", "cost": 50.0, "radius": 3.5, "time": 6.0, "rate": 12.0},
+	# Mumbai
+	"dash": {"hero": ASH, "name": "Shock dash", "cost": 50.0, "len": 7.0, "width": 1.4, "dmg": 50.0, "stun": 0.8},
+	"sweep": {"hero": ASH, "name": "Laser sweep", "cost": 50.0, "radius": 7.0, "arc": -0.17, "dmg": 55.0, "stun": 0.4},
+	"decoy": {"hero": ANA, "name": "Hologram decoy", "cost": 50.0, "radius": 1.0, "time": 5.0, "range": 12.0, "pull": 16.0},
+	"emp": {"hero": ANA, "name": "EMP pulse", "cost": 50.0, "radius": 8.0, "dmg": 25.0, "stun": 2.5},
+	# Manali
+	"firewave": {"hero": ASH, "name": "Fire wave", "cost": 50.0, "radius": 5.5, "dmg": 60.0, "stun": 0.5},
+	"avalanche": {"hero": ASH, "name": "Avalanche smash", "cost": 50.0, "range": 12.0, "radius": 3.4},
+	"icewall": {"hero": ANA, "name": "Ice wall", "cost": 50.0, "dist": 3.0, "half": 3.0, "time": 6.0},
+	"star": {"hero": ANA, "name": "Shooting star", "cost": 50.0, "range": 14.0, "radius": 3.2, "delay": 0.9},
+	# Hampi
+	"barrage": {"hero": ASH, "name": "Rocket barrage", "cost": 50.0, "rockets": 6, "spread": 3.0, "range": 14.0},
+	"boulder": {"hero": ASH, "name": "Boulder roll", "cost": 50.0, "len": 15.0, "width": 1.6, "dmg": 80.0, "stun": 1.0},
+	"slowtime": {"hero": ANA, "name": "Slow time", "cost": 50.0, "radius": 6.0, "time": 6.0, "slow": 0.35},
+	"spirit": {"hero": ANA, "name": "Spirit shield", "cost": 50.0, "time": 6.0, "taken": 0.3, "heal": 25.0},
 }
-const HERO_POWERS := [["slam", "volley"], ["vines", "bloom"]]
-const METER_GAIN := {"stick": 1.2, "stones": 1.2, "cards": 0.45, "laser": 0.8, "shock": 0.9}  # per hit, a little more in a combo (x2 in build 9)
+## Each level gives each hero 2 new powers (plan doc table), on R and F.
+const LEVEL_POWERS := [[["slam", "volley"], ["vines", "bloom"]], [["dash", "sweep"], ["decoy", "emp"]],
+	[["firewave", "avalanche"], ["icewall", "star"]], [["barrage", "boulder"], ["slowtime", "spirit"]]]
+const HERO_POWERS := [["slam", "volley"], ["vines", "bloom"]]  # Cubbon's, kept for old callers
+const METER_GAIN := {"stick": 1.2, "stones": 1.2, "cards": 0.45, "laser": 0.8, "shock": 0.9, "fire": 0.3, "ice": 0.45,
+	"rocket": 1.8, "gun": 0.22}  # per hit, a little more in a combo (x2 in build 9)
 const METER_KILL := 3.0
 const METER_HEAL := 0.16       # per hp Ana heals
 const HEAL_TIME := 4.0         # Ana's heal runs dry after 4 s of healing...
@@ -162,13 +281,25 @@ var play := 30.0
 var boss_gate := Vector2.ZERO
 var rng := RandomNumberGenerator.new()
 var _next_id := 1
+var base_boxes: Array = []    # the arena's own boxes (an ice wall adds one for a while)
+var puzzle := {}              # Ana's open puzzle: {kind, pos, seq, at, done, t}
+var puzzle_at := Vector2(0, -8)  # the arena's PUZZLE marker
+var pinned := -1              # the injured chapter: the hero pinned under the ice, or -1
+var pin_until := -1
+var picks := [-1, -1]         # the choice: each player's secret pick (index into PICKS), -1 = not yet
+var choice_done := false
+var finale := false           # after a matching "He stays"/"She stays": the survivor finishes him
+var sacrificed := -1
+var ending := ""              # good_ash | good_ana | villain_potion | villain_puppet | villain_kill | villain_lost
+var villain := {}             # villain endings: {id, goal, move, t, touch, cool}
 
 
 func setup(gate_points: Array, hero_spawns: Array, colliders: Dictionary, play_half: float, seed := 1) -> void:
 	gates = gate_points
 	spawns = hero_spawns
 	circles = colliders.get("circles", [])
-	boxes = colliders.get("boxes", [])
+	base_boxes = colliders.get("boxes", [])
+	boxes = base_boxes.duplicate()
 	play = play_half
 	rng.seed = seed
 	boss_gate = gates[0]
@@ -277,7 +408,7 @@ func start_stage(fresh_heroes: bool) -> void:
 				"heal": false, "revive_t": 0.0, "cool": 0.0, "reviving": false, "guard": false, "guard_want": false,
 				"guard_e": 1.0, "guard_lock": false, "healing": false, "meter": 0.0, "combo": 0, "combo_t": 0.0,
 				"heal_want": false, "heal_e": 1.0, "heal_lock": false, "swing": 0, "swing_t": 0.0,
-				"rage_t": 0.0, "shell": false, "shell_t": -1.0})
+				"rage_t": 0.0, "shell": false, "shell_t": -1.0, "spirit": false, "shield_t": 0.0})
 	enemies.clear()
 	shots.clear()
 	bolts.clear()
@@ -286,6 +417,18 @@ func start_stage(fresh_heroes: bool) -> void:
 	zones.clear()
 	pickups.clear()
 	potions = stage_potions
+	boxes = base_boxes.duplicate()
+	puzzle = {}
+	pinned = -1
+	picks = [-1, -1]
+	choice_done = false
+	finale = false
+	sacrificed = -1
+	ending = ""
+	villain = {}
+	for h in heroes:
+		h.spirit = false
+		h.shield_t = 0.0
 	wave = -1
 	to_spawn.clear()
 	timer = 2.0
@@ -300,7 +443,7 @@ func start_stage(fresh_heroes: bool) -> void:
 # ---------------------------------------------------------------- inputs from the two players
 
 func set_hero_pos(i: int, pos: Vector2) -> void:
-	if not heroes[i].shell:  # Ana can't move inside her diamond shell
+	if not heroes[i].shell and pinned != i:  # Ana can't move inside her diamond shell; a pinned hero can't move
 		heroes[i].pos = pos
 
 
@@ -308,8 +451,8 @@ func set_hero_pos(i: int, pos: Vector2) -> void:
 func act(i: int, weapon: String, aim: Vector2) -> void:
 	var h: Dictionary = heroes[i]
 	var w: Dictionary = WEAPONS.get(weapon, {})
-	if state != "fight" or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 or aim.length() < 0.01 \
-			or h.heal or h.guard or w.get("level", 0) > level:
+	if not (state == "fight" or state == "villain") or h.down or w.is_empty() or w.hero != i or h.cool > 0.0 \
+			or aim.length() < 0.01 or h.heal or h.guard or w.get("level", 0) > level or pinned == i or h.spirit:
 		return
 	var dir := aim.normalized()
 	h.cool = w.cool
@@ -325,6 +468,18 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 			var to: Vector2 = e.pos - h.pos
 			if to.length() < sc.reach + KINDS[e.kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > sc.arc):
 				_damage(id, sc.dmg, i, dir * sc.knock * 5.0, sc.stun, true, false, "stick")
+	elif w.get("cone", false):  # the fire: a short cone of flame in front, every tick it is held
+		events.append(["flame", i, dir.x, dir.y])
+		for id in enemies.keys():
+			var to: Vector2 = enemies[id].pos - h.pos
+			if to.length() < w.reach + KINDS[enemies[id].kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > w.arc):
+				_damage(id, w.dmg, i, dir * 0.3, w.stun, true, false, weapon)
+	elif w.get("fan", 0) > 0:  # the ice: a fan of shards that slow what they hit
+		for k in int(w.fan):
+			var d2 := dir.rotated((k - (w.fan - 1) / 2.0) * w.spread)
+			var sid := _id()
+			shots.append({"id": sid, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + d2 * 0.5, "dir": d2, "left": w.range, "hit": []})
+			events.append(["shot", sid, weapon, h.pos.x, h.pos.y, d2.x, d2.y])
 	elif w.get("lob", false):
 		_lob(i, weapon, h.pos, h.pos + dir * clampf(aim.length(), 1.5, w.range), true)
 	elif w.get("chain", 0) > 0:  # the shock: the nearest enemy ahead, then it jumps on to the next ones
@@ -362,6 +517,8 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 			dmg *= 0.85
 	else:
 		var id := _id()
+		if w.has("jitter"):  # the machine gun sprays a little
+			dir = dir.rotated(rng.randf_range(-w.jitter, w.jitter))
 		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range,
 			"hit": []})
 		events.append(["shot", id, weapon, h.pos.x, h.pos.y, dir.x, dir.y])
@@ -371,15 +528,15 @@ func _lob(i: int, weapon: String, from: Vector2, to: Vector2, fill: bool, delay 
 	var dur := lob_time(from.distance_to(to)) + delay
 	var id := _id()
 	shots.append({"id": id, "hero": i, "weapon": weapon, "lob": true, "from": from, "to": to, "t": 0.0, "dur": dur, "fill": fill})
-	events.append(["lob", id, from.x, from.y, to.x, to.y, dur])
+	events.append(["lob", id, from.x, from.y, to.x, to.y, dur, weapon])
 
 
 ## A power (R = slot 0, F = slot 1): costs meter, never fills it.
 func power(i: int, slot: int, aim: Vector2) -> void:
 	var h: Dictionary = heroes[i]
-	if state != "fight" or h.down or h.guard or h.heal or slot < 0 or slot > 1:
+	if not (state == "fight" or state == "villain") or h.down or h.guard or h.heal or slot < 0 or slot > 1 or pinned == i or h.spirit:
 		return
-	var key: String = HERO_POWERS[i][slot]
+	var key: String = powers_for(level, i)[slot]
 	var p: Dictionary = POWERS[key]
 	if h.meter < p.cost:
 		return
@@ -405,6 +562,76 @@ func power(i: int, slot: int, aim: Vector2) -> void:
 		"bloom":
 			zones.append({"kind": key, "pos": h.pos, "r": p.radius, "t": p.time, "by": i})
 			events.append(["power", i, key, h.pos.x, h.pos.y, p.radius, p.time])
+		"dash":  # Ash charges through everything in his way
+			var end := resolve(h.pos + dir * p.len, HERO_RADIUS, circles, boxes, play)
+			_lane_hit(i, h.pos, end, p.width, p.dmg, p.stun, 3.0)
+			events.append(["power", i, key, end.x, end.y, h.pos.x, h.pos.y])
+			h.pos = end
+			events.append(["move_hero", i, end.x, end.y])
+		"sweep", "firewave":  # a wide arc of laser light / a ring of fire round Ash
+			var arc: float = p.get("arc", -2.0)
+			events.append(["power", i, key, h.pos.x, h.pos.y, p.radius, dir.angle()])
+			for id in enemies.keys():
+				var to: Vector2 = enemies[id].pos - h.pos
+				if to.length() < p.radius + KINDS[enemies[id].kind].radius and (to.length() < 0.5 or to.normalized().dot(dir) > arc):
+					_damage(id, p.dmg, i, to.normalized() * 2.0, p.stun, false)
+		"decoy", "slowtime":
+			var at2: Vector2 = h.pos + dir * minf(aim.length(), p.get("range", 0.0)) if key == "decoy" else h.pos
+			zones.append({"kind": key, "pos": at2, "r": p.radius, "t": p.time, "by": i})
+			events.append(["power", i, key, at2.x, at2.y, p.radius, p.time])
+		"emp":
+			events.append(["power", i, key, h.pos.x, h.pos.y, p.radius, 0.0])
+			for id in enemies.keys():
+				var e: Dictionary = enemies[id]
+				if e.pos.distance_to(h.pos) < p.radius + KINDS[e.kind].radius:
+					var tech: bool = e.kind in [DRONE, RIOT, SUIT, MANAGER]
+					_damage(id, p.dmg * (2.0 if tech else 1.0), i, Vector2.ZERO, p.stun * (1.4 if tech else 1.0), false)
+		"avalanche", "star":
+			var target: Vector2 = h.pos + dir * clampf(aim.length(), 2.0, p.range)
+			events.append(["power", i, key, target.x, target.y, p.radius, 0.0])
+			if key == "star":  # it falls from the sky a moment later
+				_lob(i, key, target + Vector2(0.1, -0.1), target, false, p.delay)
+			else:
+				_lob(i, key, h.pos, target, false)
+		"icewall":  # a wall of ice across the aim: blocks the way and freezes what touches it
+			var c2: Vector2 = h.pos + dir * p.dist
+			var rot := dir.orthogonal().angle()
+			var bx := [c2.x, c2.y, p.half, 0.45, rot]
+			boxes.append(bx)
+			zones.append({"kind": key, "pos": c2, "r": p.half, "t": p.time, "by": i, "box": bx, "rot": rot})
+			events.append(["power", i, key, c2.x, c2.y, p.half, rot])
+		"barrage":
+			var center2: Vector2 = h.pos + dir * clampf(aim.length(), 3.0, p.range)
+			events.append(["power", i, key, center2.x, center2.y, p.spread, 0.0])
+			for k in int(p.rockets):
+				var off2: Vector2 = Vector2.ZERO if k == 0 else Vector2.from_angle(TAU * k / (p.rockets - 1.0)) * p.spread * rng.randf_range(0.5, 1.0)
+				_lob(i, "rocket_lob", h.pos, center2 + off2, false, k * 0.1)
+		"boulder":  # a boulder rolls down a long lane
+			var end2: Vector2 = h.pos + dir * p.len
+			_lane_hit(i, h.pos, end2, p.width, p.dmg, p.stun, 3.0)
+			events.append(["power", i, key, end2.x, end2.y, h.pos.x, h.pos.y])
+		"spirit":  # both heroes: a shield that soaks most damage for a while, and a little heal
+			events.append(["power", i, key, h.pos.x, h.pos.y, 2.0, p.time])
+			for hh in heroes:
+				if not hh.down:
+					hh.shield_t = p.time
+					var amt := minf(p.heal, hh.max - hh.hp)
+					hh.hp += amt
+					contribution[ANA] += amt
+
+
+## Everyone in a lane from a to b (width wide) takes a hit and is shoved aside.
+func _lane_hit(i: int, a: Vector2, b: Vector2, width: float, dmg: float, stun: float, push: float) -> void:
+	for id in enemies.keys():
+		var e: Dictionary = enemies[id]
+		var cp := Geometry2D.get_closest_point_to_segment(e.pos, a, b)
+		if e.pos.distance_to(cp) < width + KINDS[e.kind].radius:
+			var side: Vector2 = (e.pos - cp).normalized() if e.pos.distance_to(cp) > 0.05 else (b - a).normalized().orthogonal()
+			_damage(id, dmg, i, side * push, stun, false)
+
+
+static func powers_for(l: int, i: int) -> Array:
+	return LEVEL_POWERS[clampi(l, 0, LEVEL_POWERS.size() - 1)][i]
 
 
 func _zones(dt: float) -> void:
@@ -412,6 +639,23 @@ func _zones(dt: float) -> void:
 		z.t -= dt
 		if z.t <= 0.0:
 			zones.erase(z)
+			if z.has("box"):
+				boxes.erase(z.box)
+				events.append(["thaw", z.pos.x, z.pos.y])
+			continue
+		if z.kind == "decoy":  # enemies chase the hologram (see _move_enemies)
+			continue
+		if z.kind == "slowtime" or z.kind == "icewall":
+			for id in enemies.keys():
+				var e: Dictionary = enemies[id]
+				var inside: bool = e.pos.distance_to(z.pos) < z.r + KINDS[e.kind].radius
+				if z.kind == "icewall":  # only the ones touching the wall
+					var local: Vector2 = (e.pos - z.pos).rotated(-z.rot)
+					inside = absf(local.x) < z.r + 0.4 and absf(local.y) < 1.1
+				if inside:
+					e.slow = maxf(e.get("slow", 0.0), 0.2)
+					if z.kind == "icewall" and not KINDS[e.kind].get("boss", false):
+						e.root = 0.2
 			continue
 		if z.kind == "vines":  # holds everyone inside stunned, no damage (the brute is only slowed)
 			for id in enemies.keys():
@@ -434,7 +678,7 @@ func _fill(i: int, amount: float) -> void:
 
 
 func set_heal(i: int, on: bool) -> void:
-	heroes[i].heal_want = on and i == ANA
+	heroes[i].heal_want = on and i == ANA and pinned != i
 	heroes[i].heal = heroes[i].heal_want and not heroes[i].heal_lock and not heroes[i].down and not heroes[i].shell
 
 
@@ -528,6 +772,18 @@ func step(dt: float) -> void:
 	if state == "campfire":
 		_campfire(dt)
 		return
+	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
+		return
+	if state == "villain":  # a villain ending: the players are him, the game plays the heroes
+		for h in heroes:
+			h.cool = maxf(0.0, h.cool - dt)
+			h.shield_t = maxf(0.0, h.shield_t - dt)
+		_villain(dt)
+		_move_shots(dt)
+		_move_lobs(dt)
+		_support(dt)
+		_zones(dt)
+		return
 	if state != "fight":
 		timer -= dt
 		if timer <= 0.0 and state == "failed":
@@ -563,6 +819,8 @@ func step(dt: float) -> void:
 	_support(dt)
 	_zones(dt)
 	_pickups()
+	for h in heroes:
+		h.shield_t = maxf(0.0, h.shield_t - dt)
 	if heroes[ANA].down and state == "fight":  # Ana down fails the stage (Ash must protect her)
 		state = "failed"
 		timer = END_DELAY
@@ -572,11 +830,12 @@ func step(dt: float) -> void:
 func _waves(dt: float) -> void:
 	var waves: Array = stages[stage].waves
 	timer -= dt
-	if to_spawn.is_empty() and enemies.is_empty():
+	if to_spawn.is_empty() and enemies.is_empty() and puzzle.is_empty():
 		if wave_live:
 			wave_live = false
 			if wave + 1 >= waves.size():
 				var last := stage + 1 >= stages.size()
+				pinned = -1
 				state = "clear" if last else "stage_clear"
 				timer = END_DELAY if last else STAGE_GAP
 				events.append(["clear"] if last else ["stage_clear", stage + 1, stages[stage + 1].name])
@@ -585,9 +844,9 @@ func _waves(dt: float) -> void:
 		elif timer <= 0.0:
 			wave += 1
 			wave_live = true
-			for kind in waves[wave].size():
-				for n in waves[wave][kind]:
-					to_spawn.append(kind)
+			var wd = waves[wave]
+			for kind in wave_kinds(wd):
+				to_spawn.append(kind)
 			for n in range(to_spawn.size() - 1, 0, -1):  # shuffle with our own seed
 				var j := rng.randi_range(0, n)
 				var tmp: int = to_spawn[n]
@@ -595,12 +854,24 @@ func _waves(dt: float) -> void:
 				to_spawn[j] = tmp
 			carriers_left = CARRIERS_PER_WAVE
 			events.append(["wave", wave + 1, waves.size()])
+			if pinned >= 0 and wave >= pin_until:  # the reunion
+				events.append(["unpinned", pinned])
+				pinned = -1
+			if wd is Dictionary and wd.has("puzzle"):
+				_start_puzzle(wd.puzzle)
+			if wd is Dictionary and wd.get("pin", false):
+				pinned = ANA if contribution[ANA] <= contribution[ASH] else ASH  # the one who did less (a tie: Ana)
+				pin_until = wave + PIN_WAVES
+				heroes[pinned].heal = false
+				heroes[pinned].guard = false
+				events.append(["pinned", pinned])
 	elif not to_spawn.is_empty() and timer <= 0.0:
 		var kind: int = to_spawn.pop_back()
 		var is_boss: bool = KINDS[kind].get("boss", false)
 		var g: Vector2 = boss_gate if is_boss else gates[rng.randi() % gates.size()]
-		if kind == DOG and pack_gate != Vector2.ZERO:
-			g = pack_gate  # dogs arrive in packs through one gate
+		var pack: bool = KINDS[kind].get("pack", false) or kind == DOG
+		if pack and pack_gate != Vector2.ZERO:
+			g = pack_gate  # dogs and wolves arrive in packs through one gate
 		# spread the potion carriers through the wave: each new enemy carries with chance left / (still to come)
 		var carrier := not is_boss and carriers_left > 0 and rng.randf() * (to_spawn.size() + 1) < carriers_left
 		if carrier:
@@ -609,7 +880,7 @@ func _waves(dt: float) -> void:
 		if is_boss:
 			events.append(["boss", id, KINDS[kind].name])
 		timer = SPAWN_GAP
-		if kind == DOG:
+		if pack:
 			pack_left -= 1
 			if pack_left <= 0:
 				pack_left = 4
@@ -618,8 +889,72 @@ func _waves(dt: float) -> void:
 				if pack_gate == Vector2.ZERO:
 					pack_gate = g
 				timer = 0.15
-		if not to_spawn.is_empty() and to_spawn.back() == DOG and pack_gate == Vector2.ZERO:
+		if not to_spawn.is_empty() and (to_spawn.back() == DOG or KINDS[to_spawn.back()].get("pack", false)) and pack_gate == Vector2.ZERO:
 			pack_gate = gates[rng.randi() % gates.size()]
+	elif to_spawn.is_empty() and not puzzle.is_empty():
+		puzzle.t -= dt  # while Ana works, stragglers keep walking in
+		if puzzle.t <= 0.0:
+			puzzle.t = PUZZLE_TRICKLE
+			if enemies.size() < 4:
+				var ks := wave_kinds(waves[wave])
+				var tk: int = ks[rng.randi() % ks.size()] if not ks.is_empty() else JOGGER
+				if KINDS[tk].get("boss", false):
+					tk = ks[0]
+				spawn(tk, gates[rng.randi() % gates.size()])
+
+
+## The kinds in a wave: an Array of counts in KINDS order, or a Dictionary {kind: count, "option": ...}.
+static func wave_kinds(wd) -> Array:
+	var out := []
+	if wd is Array:
+		for kind in wd.size():
+			for n in wd[kind]:
+				out.append(kind)
+	else:
+		for key in wd:
+			if key is int:
+				for n in wd[key]:
+					out.append(key)
+	return out
+
+
+# ---------------------------------------------------------------- Ana's puzzles
+
+func _start_puzzle(kind: String) -> void:
+	var at := resolve(puzzle_at, 0.5, circles, boxes, play)
+	puzzle = {"kind": kind, "pos": at, "seq": _puzzle_seq(4), "at": 0, "done": 0, "t": PUZZLE_TRICKLE}
+	events.append(["puzzle", kind, at.x, at.y])
+
+
+func _puzzle_seq(n: int) -> Array:
+	var out := []
+	for k in n:
+		out.append(rng.randi() % 4)
+	return out
+
+
+## Ana presses an arrow (0 up, 1 right, 2 down, 3 left) while standing at the puzzle.
+func puzzle_key(i: int, d: int) -> void:
+	if puzzle.is_empty() or i != ANA or heroes[ANA].down or state != "fight" or pinned == ANA \
+			or heroes[ANA].pos.distance_to(puzzle.pos) > PUZZLE_RANGE:
+		return
+	if d == puzzle.seq[puzzle.at]:
+		puzzle.at += 1
+		events.append(["pz_ok", puzzle.at])
+		if puzzle.at >= puzzle.seq.size():
+			puzzle.done += 1
+			events.append(["pz_lock", puzzle.done, PUZZLE_LOCKS])
+			if puzzle.done >= PUZZLE_LOCKS:
+				events.append(["pz_done", puzzle.kind])
+				_fill(ANA, 30.0)
+				contribution[ANA] += 150.0  # solving it counts for her share
+				puzzle = {}
+				return
+			puzzle.seq = _puzzle_seq(4 + puzzle.done)
+			puzzle.at = 0
+	else:
+		puzzle.at = 0
+		events.append(["pz_wrong"])
 
 
 ## A new enemy at pos (one from outside the park walks in through its gate first).
@@ -629,7 +964,7 @@ func spawn(kind: int, pos: Vector2, carrier := false) -> int:
 		"anim": 0, "stun": 0.0, "wind": 0.0, "wdir": Vector2.ZERO, "carrier": carrier, "side": 0.0,
 		"side_dir": Vector2.ZERO, "wp": pos.length() > play - 2.0, "waypoint": pos.normalized() * (play - 2.0),
 		"move": "", "dash": 0.0, "dash_hit": [], "charge_cool": 3.0, "root": 0.0,
-		"summon_t": KINDS[kind].get("summon_cool", 0.0) * 0.6, "throw_t": 2.0, "line_t": 3.0, "angry": false, "grid_t": 8.0, "target": Vector2.ZERO}
+		"summon_t": KINDS[kind].get("summon_cool", 0.0) * 0.6, "throw_t": 2.0, "line_t": 3.0, "angry": false, "grid_t": 8.0, "target": Vector2.ZERO, "slow": 0.0}
 	return id
 
 
@@ -637,11 +972,11 @@ func _target(e: Dictionary) -> int:
 	var best := -1
 	var best_d := INF
 	for i in 2:
-		if heroes[i].down:
+		if heroes[i].down or heroes[i].spirit:
 			continue
 		var d: float = e.pos.distance_to(heroes[i].pos)
-		if e.kind == THIEF and i == ANA:
-			d *= 0.5  # thieves go for Ana's bag
+		if (e.kind == THIEF or KINDS[e.kind].get("thief", false)) and i == ANA:
+			d *= 0.5  # thieves and monkeys go for Ana's bag
 		if i == ASH and heroes[ASH].guard and d < GUARD_PULL and not KINDS[e.kind].get("boss", false):
 			d *= 0.1  # Ash guarding draws everyone near onto him
 		if d < best_d:
@@ -650,39 +985,54 @@ func _target(e: Dictionary) -> int:
 	return best
 
 
+func _decoy_near(p: Vector2) -> Dictionary:
+	for z in zones:
+		if z.kind == "decoy" and z.pos.distance_to(p) < POWERS.decoy.pull:
+			return z
+	return {}
+
+
 func _move_enemies(dt: float) -> void:
 	var list := enemies.values()
 	for id in enemies.keys():
+		if id == villain.get("id", -1):  # the players steer him in a villain ending
+			continue
 		var e: Dictionary = enemies[id]
 		var k: Dictionary = KINDS[e.kind]
 		e.cool = maxf(0.0, e.cool - dt)
+		e.slow = maxf(0.0, e.get("slow", 0.0) - dt)
 		var boss: bool = k.get("boss", false)
+		var lines: Dictionary = BOSS_LINES.get(e.kind, {})
 		var rage := 0.75 if boss and e.hp < k.hp * 0.4 else 1.0  # the brute speeds up when hurt
 		e.charge_cool = maxf(0.0, e.charge_cool - dt)
 		e.root = maxf(0.0, e.root - dt)
 		var held := 0.0 if e.root > 0.0 and not boss else (0.45 if e.root > 0.0 else 1.0)  # vines
+		if e.slow > 0.0:  # ice shards, slow time, an ice wall
+			held *= 0.4
 		if boss and not e.wp and e.dash <= 0.0:
 			e.summon_t -= dt
 			if e.summon_t <= 0.0:  # the brute whistles up stray dogs; the manager's invite calls in employees
 				e.summon_t = k.summon_cool * (0.65 if rage < 1.0 else 1.0)
 				events.append(["summon", id])
 				var sk: int = k.get("summon_kind", DOG)
-				if e.kind == MANAGER:
-					events.append(["line", id, INVITE_LINE])
+				if lines.has("summon"):
+					events.append(["line", id, lines.summon])
 					e.line_t = 5.0
 				var sn: int = k.get("summon_n", 2)
 				for n in (sn + 1 if rage < 1.0 else sn):
 					spawn(sk, resolve(e.pos + Vector2.from_angle(rng.randf() * TAU) * 2.2, KINDS[sk].radius, circles, boxes, play))
-		if e.kind == MANAGER and not e.wp:
+		if not e.wp and not lines.is_empty():
 			e.line_t -= dt
 			if rage < 1.0 and not e.angry:
 				e.angry = true
-				events.append(["line", id, RAGE_LINE])
+				events.append(["line", id, lines.rage])
 				e.line_t = 6.0
 			elif e.line_t <= 0.0:
 				e.line_t = 6.5 + rng.randf() * 2.0
-				events.append(["line", id, MANAGER_LINES[rng.randi() % MANAGER_LINES.size()]])
+				events.append(["line", id, lines.idle[rng.randi() % lines.idle.size()]])
+		if not e.wp and k.has("throw_cool"):
 			e.throw_t -= dt
+		if not e.wp and k.has("grid_cool"):
 			e.grid_t -= dt
 			if e.grid_t <= 0.0 and e.wind <= 0.0 and e.dash <= 0.0 and e.stun <= 0.0:
 				e.grid_t = k.grid_cool * (0.75 if rage < 1.0 else 1.0)
@@ -706,7 +1056,7 @@ func _move_enemies(dt: float) -> void:
 						var at: Vector2 = e.target + side * off + e.wdir * (rng.randf() - 0.5) * 1.2 * float(li > 0)
 						var tt: float = k.throw_time + li * 0.12
 						lobs.append({"pos": at, "t": tt, "r": k.throw_r, "dmg": k.throw_dmg})
-						events.append(["laptop", id, at.x, at.y, k.throw_r, tt])
+						events.append(["laptop", id, at.x, at.y, k.throw_r, tt, k.get("throw_look", "laptop")])
 					e.cool = 0.6
 					e.anim = 3
 				elif e.move == "shoot":
@@ -727,6 +1077,16 @@ func _move_enemies(dt: float) -> void:
 		var t := _target(e)
 		if t < 0:
 			e.anim = 3
+			continue
+		var decoy := _decoy_near(e.pos) if not boss else {}
+		if not decoy.is_empty() and not e.wp:  # the hologram: they run to it and swing at nothing
+			var tod: Vector2 = decoy.pos - e.pos
+			e.rot = atan2(tod.x, tod.y)
+			if tod.length() > k.reach + 0.6:
+				e.pos = resolve(e.pos + tod.normalized() * k.speed * dt * held, k.radius, circles, boxes, play)
+				e.anim = 0
+			else:
+				e.anim = 1
 			continue
 		# walk in through the gate first; only then chase (the old order let an enemy "hit" from the gate)
 		if e.wp and e.pos.distance_to(e.waypoint) < 1.0:
@@ -765,8 +1125,8 @@ func _move_enemies(dt: float) -> void:
 			e.wind = k.charge_windup * rage
 			e.wdir = to / dist
 			e.charge_cool = k.charge_cool * (0.8 + rng.randf() * 0.4)
-			if e.kind == MANAGER:
-				events.append(["line", id, DEADLINE_LINE])
+			if lines.has("charge"):
+				events.append(["line", id, lines.charge])
 				e.line_t = 5.0
 			events.append(["windup", id, e.wind, k.charge_len, e.wdir.x, e.wdir.y, CHARGE_COS])
 			continue
@@ -851,7 +1211,7 @@ func _grid(id: int, k: Dictionary) -> void:
 	c /= live.size()
 	var n: int = k.grid_n
 	var st: float = k.grid_step
-	events.append(["line", id, GRID_LINE])
+	events.append(["line", id, BOSS_LINES.get(enemies[id].kind, {}).get("grid", GRID_LINE)])
 	events.append(["grid", id, c.x, c.y, st, n, k.grid_t])
 	for i in n:
 		for j in n:
@@ -913,6 +1273,8 @@ func _move_shots(dt: float) -> void:
 		if s.lob:
 			s.t += dt
 			if s.t >= s.dur:  # the stone lands: everyone in the splash is hit
+				if s.weapon in ["star", "avalanche", "rocket_lob"]:
+					events.append(["boom", s.to.x, s.to.y, w.splash, s.weapon])
 				for id in enemies.keys():
 					var e: Dictionary = enemies[id]
 					if e.pos.distance_to(s.to) < w.splash + KINDS[e.kind].radius:
@@ -932,10 +1294,14 @@ func _move_shots(dt: float) -> void:
 			# swept test: a fast bolt can cover more than an enemy's width in one tick
 			if e.pos.distance_to(Geometry2D.get_closest_point_to_segment(e.pos, from, s.pos)) < KINDS[e.kind].radius + 0.3:
 				s.hit.append(id)
+				if w.has("slow"):
+					e.slow = maxf(e.get("slow", 0.0), w.slow)
 				_damage(id, w.dmg, s.hero, s.dir * 1.2, w.stun, true, false, s.weapon)
 				if s.hit.size() >= w.get("pierce", 1):
 					done = true
 					break
+		if done and w.has("explode"):  # a rocket bursts where it hits (or at the end of its flight)
+			_explode(s.hero, s.pos, w.explode, w.blast, w.stun, s.weapon)
 		if done:
 			shots.erase(s)
 			events.append(["shot_end", s.id])
@@ -995,6 +1361,12 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 		amount *= RAGE.dmg
 	if h.shell:
 		amount *= SHELL.dmg
+	var stone: float = KINDS[e.kind].get("stone", 1.0)
+	if stone < 1.0 and weapon in WEAPONS and not WEAPONS[weapon].get("heavy", false) and WEAPONS[weapon].get("pierce", 1) <= 1 \
+			and not e.get("weak", false):
+		amount *= stone  # stone skin: only heavy hits (stick, stones, rockets) and the laser bite properly
+		if not quiet and rng.randf() < 0.3:
+			events.append(["stone", id])
 	var sh: float = KINDS[e.kind].get("shield", 0.0)
 	if sh > 0.0 and weapon in WEAPONS and not WEAPONS[weapon].get("pierce_shield", false) and e.stun <= 0.0 and e.root <= 0.0:
 		var to_h: Vector2 = heroes[by].pos - e.pos
@@ -1018,6 +1390,19 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 	contribution[by] += amount
 	if not quiet:
 		events.append(["hit", id, amount])
+	var kd: Dictionary = KINDS[e.kind]
+	if kd.has("escape") and e.hp < kd.hp * kd.escape and state == "fight":
+		_escape(id)
+		return
+	if kd.has("choice") and not choice_done and e.hp < kd.hp * kd.choice and state == "fight":
+		_start_choice(id)
+		return
+	if e.hp <= 0.0 and (finale or id == villain.get("id", -1)):
+		e.hp = 0.0
+		events.append(["die", id, e.kind, e.pos.x, e.pos.y])
+		enemies.erase(id)
+		_ending(("good_ash" if sacrificed == ASH else "good_ana") if finale else "villain_lost")
+		return
 	if e.hp <= 0.0:
 		enemies.erase(id)
 		kills += 1
@@ -1035,8 +1420,14 @@ func _hurt(i: int, amount: float) -> void:
 	var h: Dictionary = heroes[i]
 	if h.down or god:
 		return
-	if h.shell:  # inside the diamond shell nothing gets through
+	if h.shell or h.spirit:  # inside the diamond shell nothing gets through; a spirit can't be hurt
 		return
+	if pinned == i:
+		amount *= PIN_TAKEN
+	if h.shield_t > 0.0:
+		amount *= POWERS.spirit.taken
+	if finale:  # he is weakened after the sacrifice
+		amount *= 0.5
 	if i == ASH and h.guard:
 		amount *= GUARD_TAKEN
 	if h.rage_t > 0.0:
@@ -1051,6 +1442,161 @@ func _hurt(i: int, amount: float) -> void:
 			state = "gameover"
 			timer = END_DELAY + 1.0
 			events.append(["gameover"])
+
+
+func _explode(i: int, at: Vector2, r: float, dmg: float, stun: float, weapon: String) -> void:
+	events.append(["boom", at.x, at.y, r, weapon])
+	for id in enemies.keys():
+		var e: Dictionary = enemies[id]
+		if enemies.has(id) and e.pos.distance_to(at) < r + KINDS[e.kind].radius:
+			_damage(id, dmg, i, (e.pos - at).normalized() * 2.0, stun, true, true, weapon)
+
+
+## Everyone else fades: the boss's minions go up in dust (no drops).
+func _clear_minions(keep: int) -> void:
+	to_spawn.clear()
+	for id in enemies.keys():
+		if id != keep:
+			var o: Dictionary = enemies[id]
+			events.append(["die", id, o.kind, o.pos.x, o.pos.y])
+			enemies.erase(id)
+	lobs.clear()
+	cells.clear()
+	bolts.clear()
+
+
+## The masked man escapes the Manali peak through a portal (plan doc); the stage ends when he is gone.
+func _escape(id: int) -> void:
+	var e: Dictionary = enemies[id]
+	events.append(["line", id, BOSS_LINES[e.kind].escape])
+	events.append(["escape", id, e.pos.x, e.pos.y])
+	_clear_minions(id)
+	enemies.erase(id)
+
+
+## Hampi: close to death he stops, and both players lock an answer in secret.
+func _start_choice(id: int) -> void:
+	var e: Dictionary = enemies[id]
+	e.hp = KINDS[e.kind].hp * KINDS[e.kind].choice
+	e.wind = 0.0
+	e.dash = 0.0
+	e.anim = 2
+	choice_done = true
+	_clear_minions(id)
+	shots.clear()
+	zones.clear()
+	boxes = base_boxes.duplicate()
+	state = "choice"
+	picks = [-1, -1]
+	for h in heroes:
+		h.heal = false
+		h.guard = false
+	events.append(["line", id, BOSS_LINES[e.kind].choice])
+	events.append(["choice", id])
+
+
+## A player's secret pick (index into PICKS). Solo: the game copies the player's pick for the partner.
+func choose(i: int, pick: int) -> void:
+	if state != "choice" or picks[i] >= 0 or pick < 0 or pick >= PICKS.size():
+		return
+	picks[i] = pick
+	events.append(["picked", i])
+	if picks[ASH] >= 0 and picks[ANA] >= 0:
+		_resolve_choice()
+
+
+func _resolve_choice() -> void:
+	var a: int = picks[ASH]
+	var b: int = picks[ANA]
+	var id := -1
+	for k in enemies:
+		id = k
+	events.append(["picks", a, b])
+	if a == b and a <= 1:  # the same hero gives their life; the survivor finishes him
+		sacrificed = a  # 0 = "He stays" (Ash), 1 = "She stays" (Ana)
+		finale = true
+		heroes[sacrificed].spirit = true
+		heroes[sacrificed].heal = false
+		heroes[sacrificed].guard = false
+		if enemies.has(id):
+			enemies[id].weak = true
+			enemies[id].hp = minf(enemies[id].hp, 600.0)
+			enemies[id].summon_t = 999.0
+		state = "fight"
+		events.append(["sacrifice", sacrificed])
+		return
+	var goal := "potion" if a != b else ("puppet" if a == 2 else "kill")
+	if a != b:
+		events.append(["mismatch"])
+	state = "villain"
+	villain = {"id": id, "goal": goal, "move": Vector2.ZERO, "t": 0.0, "touch": [0.0, 0.0], "cool": 1.0}
+	if enemies.has(id):
+		var e: Dictionary = enemies[id]
+		e.hp = VILLAIN_HP
+		e.stun = 0.0
+		e.pos = Vector2(0, -18)
+	for i in 2:
+		var h: Dictionary = heroes[i]
+		h.hp = h.max
+		h.down = false
+		h.pos = POTION_AT + Vector2(-1.5 + 3.0 * i, 3.0)
+		events.append(["move_hero", i, h.pos.x, h.pos.y])
+	events.append(["villain", goal])
+
+
+## Villain endings: Ash's player steers him (WASD), Ana's player hurls boulders (left click).
+func villain_move(dir: Vector2) -> void:
+	if not villain.is_empty():
+		villain.move = dir.limit_length(1.0)
+
+
+func villain_fire(at: Vector2) -> void:
+	if villain.is_empty() or villain.cool > 0.0 or not enemies.has(villain.id):
+		return
+	villain.cool = 1.1
+	var e: Dictionary = enemies[villain.id]
+	var to: Vector2 = at - e.pos
+	var target: Vector2 = e.pos + to.limit_length(14.0)
+	lobs.append({"pos": target, "t": 0.9, "r": 2.0, "dmg": 34.0})
+	events.append(["laptop", villain.id, target.x, target.y, 2.0, 0.9, "rock"])
+	e.anim = 1
+
+
+func _villain(dt: float) -> void:
+	if not enemies.has(villain.get("id", -1)):
+		return
+	var e: Dictionary = enemies[villain.id]
+	var k: Dictionary = KINDS[e.kind]
+	villain.cool = maxf(0.0, villain.cool - dt)
+	if villain.move.length() > 0.05:
+		e.pos = resolve(e.pos + villain.move * VILLAIN_SPEED * dt, k.radius, circles, boxes, play)
+		e.rot = atan2(villain.move.x, villain.move.y)
+		e.anim = 0
+	elif e.anim == 0:
+		e.anim = 3
+	match villain.goal:
+		"potion":
+			if e.pos.distance_to(POTION_AT) < 1.8:
+				villain.t += dt
+				if villain.t >= POTION_TIME:
+					_ending("villain_potion")
+		"puppet":
+			for i in 2:
+				if not heroes[i].down and heroes[i].pos.distance_to(e.pos) < k.radius + 1.4:
+					villain.touch[i] += dt
+			if villain.touch[0] >= PUPPET_TIME and villain.touch[1] >= PUPPET_TIME:
+				_ending("villain_puppet")
+		"kill":
+			if heroes[ASH].down and heroes[ANA].down:
+				_ending("villain_kill")
+
+
+func _ending(kind: String) -> void:
+	state = "ending"
+	ending = kind
+	shots.clear()
+	lobs.clear()
+	events.append(["ending", kind])
 
 
 func _id() -> int:
@@ -1098,7 +1644,27 @@ func snapshot() -> Array:
 		stage, stages[stage].waves.size(), heroes[ASH].guard, heroes[ANA].healing and state == "fight",
 		heroes[ASH].meter, heroes[ANA].meter, heroes[ASH].guard_e, heroes[ASH].guard_lock,
 		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock,
-		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA], level, _bolt_points()]
+		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA], level, _bolt_points(),
+		_puzzle_snap(), pinned, [picks[ASH] >= 0, picks[ANA] >= 0], ending, _villain_snap(),
+		sacrificed if finale else -1, [heroes[ASH].shield_t, heroes[ANA].shield_t]]
+
+
+func _puzzle_snap() -> Array:
+	if puzzle.is_empty():
+		return []
+	return [puzzle.kind, puzzle.pos.x, puzzle.pos.y, puzzle.seq, puzzle.at, puzzle.done]
+
+
+func _villain_snap() -> Array:
+	if villain.is_empty() or not enemies.has(villain.id):
+		return []
+	var e: Dictionary = enemies[villain.id]
+	var prog := 0.0
+	match villain.goal:
+		"potion": prog = villain.t / POTION_TIME
+		"puppet": prog = (minf(villain.touch[0], PUPPET_TIME) + minf(villain.touch[1], PUPPET_TIME)) / (2.0 * PUPPET_TIME)
+		"kill": prog = float(int(heroes[ASH].down) + int(heroes[ANA].down)) / 2.0
+	return [villain.id, villain.goal, prog, e.hp / VILLAIN_HP]
 
 
 func _bolt_points() -> PackedFloat32Array:
