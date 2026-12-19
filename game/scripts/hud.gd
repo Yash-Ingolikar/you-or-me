@@ -616,7 +616,7 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int, level
 	_divider()
 	potion = _slot(ICONS.potion, "Q" if hero == 1 else "", "Potion" if hero == 1 else "Potions (Ana)", false, GOLD)
 	slots_box.add_child(potion.root)
-	_tips(hero)
+	_tips(hero, level)
 
 
 func _divider() -> void:
@@ -702,27 +702,39 @@ func _key(text: String) -> PanelContainer:
 
 
 ## The tips panel (H): every control and rule for this hero, as keycaps and short lines.
-func _tips(hero: int) -> void:
+const POWER_TIPS := {"slam": "knocks down everyone near you", "volley": "7 stones rain on where you aim",
+	"vines": "holds enemies stunned where you aim (no damage)", "bloom": "a flower circle that heals you both",
+	"dash": "charge through everything in your way", "sweep": "a wide arc of laser light in front of you",
+	"decoy": "a hologram the enemies chase instead of you", "emp": "a shock wave: drones, shields and suits take double",
+	"firewave": "a ring of curse fire all round Ash", "avalanche": "a snowball that bursts where you aim",
+	"icewall": "a wall of ice across your aim: blocks them and freezes what touches it", "star": "a shooting star falls where you aim",
+	"barrage": "a rain of rockets where you aim", "boulder": "a boulder rolls down a long lane",
+	"slowtime": "a bubble where enemies slow right down", "spirit": "a shield that soaks most damage for you both, and a little heal"}
+
+func _tips(hero: int, level := 0) -> void:
 	for c in tips_box.get_children():
 		c.queue_free()
 	var title := _label(tips_box, 16, GOLD)
 	title.text = "Playing as %s" % names[hero]
 	var rows := [[["W", "A", "S", "D"], "Move"], [["Mouse"], "Aim"], [["LMB"], "Attack with the chosen weapon"]]
+	var pw: Array = Combat.powers_for(level, hero)
+	var power_rows := [[["R"], "%s: %s" % [Combat.POWERS[pw[0]].name, POWER_TIPS.get(pw[0], "")]],
+		[["F"], "%s: %s" % [Combat.POWERS[pw[1]].name, POWER_TIPS.get(pw[1], "")]]]
 	if hero == 0:
-		rows += [[["1", "2", "Wheel"], "Switch weapon (stick: cone in front, stones: the circle)"],
+		rows += [[["1-4", "Wheel"], "Switch weapon (a new one joins in every place)"],
 			[["LMB"], "Keep clicking the stick: swing, backhand, then a wide heavy SMASH"],
-			[["RMB"], "Hold to guard (3 s): half damage, pulls enemies off Ana"],
-			[["R"], "Ground slam: knocks down everyone near you"],
-			[["F"], "Stone volley: 7 stones rain on where you aim"],
-			[["B"], "Rage (once per level, when Ana is under 20%): hit harder, run faster"],
+			[["RMB"], "Hold to guard (3 s): half damage, pulls enemies off Ana"]]
+		rows += power_rows
+		rows += [[["B"], "Rage (once per level, when Ana is under 20%): hit harder, run faster"],
 			[[], "Only Ana drinks potions; they heal you both"]]
 	else:
-		rows += [[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
+		rows += [[["1-4", "Wheel"], "Switch weapon (a new one joins in every place)"],
+			[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
 			[["E"], "Hold beside Ash to revive him: ONE revive per game"],
-			[["R"], "Vine trap: holds enemies stunned where you aim (no damage)"],
-			[["F"], "Healing bloom: a flower circle that heals you both"],
-			[["B"], "Diamond shell (once per level, when Ash is under 20%): heals him full"]]
+			[["Arrows"], "Puzzles: stand in the glowing ring and press the arrows shown"]]
+		rows += power_rows
+		rows += [[["B"], "Diamond shell (once per level, when Ash is under 20%): heals him full"]]
 	rows += [[[], "Hits, combos and kills fill the power meter; a power costs half"],
 		[[], "Left and right click don't work together"],
 		[[], "Bottle over an enemy: it drops a potion for either of you"],
@@ -730,6 +742,10 @@ func _tips(hero: int) -> void:
 		[[], "If Ana falls, the stage restarts"],
 		[[], "If Ash falls with no revive left: game over, the level starts again"],
 		[["Space"], "At the campfire: hold together to hold hands"],
+		[[], "Stone skin (statues): only the stick, stones, rockets and the laser crack it"],
+		[["T", "1-6"], "Hold T and press a number: a quick phrase to your partner"],
+		[["1-4"], "The final choice: answer in secret (you both must pick the same)"],
+		[["M", "N", "G"], "Music on/off, sound effects on/off, gore on/off"],
 		[["MMB", "Z", "X"], "Turn the camera (drag the middle mouse button); V resets it"],
 		[["F1"], "Quality"], [["F3"], "Dev mode: jump to any stage, the boss, the campfire"], [["Esc"], "Quit"]]
 	for r in rows:

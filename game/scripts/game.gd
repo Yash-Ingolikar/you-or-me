@@ -154,7 +154,7 @@ const ENDINGS := {
 	"villain_puppet": ["Kylian's puppets", "You wanted you both to live. Kylian saw to it: as his puppets.\nThe curse spreads out from Hampi, and Ash and Ana walk at his side."],
 	"villain_kill": ["Nobody stays", "You chose to go together. Kylian granted it.\nIn the rain at Hampi fort he stands alone, holding his wife's locket."],
 	"villain_lost": ["Kylian falls", "Even as Kylian you could not break them. Ash and Ana held the fort, together.\nThe curse fades with the storm."]}
-const ENDING_FOOT := "\n\nThere are 4 endings: play the final stage again to see the others.\nEnter: play the final stage again\n\nThanks for playing You or Me?   Music and sounds: CC0 and CC-BY creators, see CREDITS.md"
+const ENDING_FOOT := "\n\nThe other answers lead to other endings.   Enter: play the final stage again\n\nThanks for playing You or Me?\nMusic (CC-BY): Battle in the Winter by jobromedia, Power of Karma by Jotabot, Sons of the Storm by Patrick Maney,\nSoliloquy and Heroic Demise by Matthew Pablo. All other music and every sound: CC0 creators on OpenGameArt (see CREDITS.md)."
 
 var env: Environment
 var sun: DirectionalLight3D
