@@ -5,7 +5,8 @@ extends Node
 ## means silence for that scene, so the game runs fine before any music is added.
 
 const DIR := "res://assets/music/"
-const SCENES := ["menu", "cubbon", "cubbon_boss", "mumbai", "mumbai_chaos", "camp", "gameover"]
+const SCENES := ["menu", "cubbon", "cubbon_boss", "mumbai", "mumbai_chaos", "manali", "manali_boss", "hampi", "final", "camp",
+	"gameover", "ending"]
 const EXTS := ["ogg", "mp3", "wav"]
 const FADE := 1.8
 const VOLUME_DB := -8.0

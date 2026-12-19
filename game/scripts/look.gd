@@ -44,7 +44,50 @@ const MUMBAI := [
 		"ambient": 2.6, "exposure": 1.45, "saturation": 1.08, "glow": 1.0, "lamps": 1.4,
 	},
 ]
-const PLACES := [CUBBON, MUMBAI]
+## Manali: a cold grey-blue afternoon in the snow -> the blizzard at dusk -> a dark blizzard night on the peak.
+const MANALI := [
+	{ # 0: cold bright afternoon, soft snow light
+		"sun_color": Color("e6eeff"), "sun": 1.2, "sun_elev": 24.0, "sun_azim": 150.0,
+		"sky_top": Color("7f9cc4"), "sky_horizon": Color("dfe7f2"), "ground": Color("c9d3e0"),
+		"fog": Color("d8e0ec"), "fog_near": 30.0, "fog_far": 130.0, "fog_amount": 0.75,
+		"ambient": 0.6, "exposure": 0.78, "saturation": 0.85, "glow": 0.25, "lamps": 0.3,
+	},
+	{ # 0.5: the blizzard rolls in, lanterns lit
+		"sun_color": Color("aebfe8"), "sun": 0.75, "sun_elev": 12.0, "sun_azim": 120.0,
+		"sky_top": Color("2f3e5e"), "sky_horizon": Color("8a98b4"), "ground": Color("6d7890"),
+		"fog": Color("9aa6bf"), "fog_near": 14.0, "fog_far": 80.0, "fog_amount": 0.9,
+		"ambient": 0.85, "exposure": 0.85, "saturation": 0.75, "glow": 0.5, "lamps": 0.9,
+	},
+	{ # 1: night blizzard on the peak, blue and violet
+		"sun_color": Color("8f9cff"), "sun": 0.45, "sun_elev": 40.0, "sun_azim": 200.0,
+		"sky_top": Color("0b1024"), "sky_horizon": Color("2c3352"), "ground": Color("1e2236"),
+		"fog": Color("2a3150"), "fog_near": 10.0, "fog_far": 65.0, "fog_amount": 0.9,
+		"ambient": 1.2, "exposure": 0.85, "saturation": 0.7, "glow": 0.85, "lamps": 1.3,
+	},
+]
+
+## Hampi: golden dusk on the granite -> red-violet twilight with torches -> the thunderstorm night of the finale.
+const HAMPI := [
+	{ # 0: golden dusk, long warm light on the boulders
+		"sun_color": Color("ffc27a"), "sun": 1.4, "sun_elev": 12.0, "sun_azim": 255.0,
+		"sky_top": Color("4a5f93"), "sky_horizon": Color("f4a96a"), "ground": Color("8a6a4c"),
+		"fog": Color("d79c72"), "fog_near": 40.0, "fog_far": 170.0, "fog_amount": 0.6,
+		"ambient": 0.85, "exposure": 1.05, "saturation": 1.0, "glow": 0.4, "lamps": 0.6,
+	},
+	{ # 0.5: twilight, torches burning
+		"sun_color": Color("ff8a5c"), "sun": 1.0, "sun_elev": 6.0, "sun_azim": 260.0,
+		"sky_top": Color("2a2250"), "sky_horizon": Color("b0606a"), "ground": Color("4a3a40"),
+		"fog": Color("86606a"), "fog_near": 30.0, "fog_far": 130.0, "fog_amount": 0.65,
+		"ambient": 1.6, "exposure": 1.2, "saturation": 0.95, "glow": 0.7, "lamps": 1.1,
+	},
+	{ # 1: thunderstorm night: cold blue-grey, rain, lightning (game.gd flashes it)
+		"sun_color": Color("a4b4ff"), "sun": 0.55, "sun_elev": 45.0, "sun_azim": 210.0,
+		"sky_top": Color("080b16"), "sky_horizon": Color("2c3346"), "ground": Color("1c1e26"),
+		"fog": Color("2e3448"), "fog_near": 16.0, "fog_far": 85.0, "fog_amount": 0.85,
+		"ambient": 2.1, "exposure": 1.35, "saturation": 0.7, "glow": 0.9, "lamps": 1.4,
+	},
+]
+const PLACES := [CUBBON, MUMBAI, MANALI, HAMPI]
 
 static func at(stops: Array, curse: float) -> Dictionary:
 	var x := clampf(curse, 0.0, 1.0) * (stops.size() - 1)

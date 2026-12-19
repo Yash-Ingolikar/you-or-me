@@ -177,6 +177,8 @@ const VILLAIN_HP := 3000.0
 const VILLAIN_SPEED := 4.4
 const POTION_AT := Vector2(0, -4)  # the invincibility potion, in the middle of the fort courtyard
 const POTION_TIME := 4.0
+const AI_HERO_SPEED := 3.4        # villain endings: the heroes the game plays are a bit slower than him
+const VILLAIN_AI_WEAPONS := ["rocket", "gun"]
 const PUPPET_TIME := 2.0
 const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
 const WAVE_GAP := 4.0
@@ -384,6 +386,23 @@ func dev(cmd: String) -> void:
 		"revive":
 			revives_left = REVIVES_PER_GAME
 			events.append(["dev", "Revive refilled"])
+		"choice":  # Hampi's last stage, the giant one hit from the choice
+			if level == LEVELS.size() - 1:
+				stage = stages.size() - 1
+				start_stage(false)
+				wave = stages[stage].waves.size() - 1
+				wave_live = true
+				timer = 0.0
+				var gid := spawn(GIANT, Vector2(0, -14))
+				enemies[gid].hp = KINDS[GIANT].hp * (KINDS[GIANT].choice + 0.01)
+				events.append(["boss", gid, KINDS[GIANT].name])
+				events.append(["dev", "The giant is one hit from the choice"])
+			else:
+				events.append(["dev", "The final choice is in Hampi (pick Hampi first)"])
+		"puzzle":
+			if not puzzle.is_empty():
+				events.append(["pz_done", puzzle.kind])
+				puzzle = {}
 		"wave":
 			to_spawn.clear()
 			for id in enemies.keys():
@@ -678,14 +697,15 @@ func _fill(i: int, amount: float) -> void:
 
 
 func set_heal(i: int, on: bool) -> void:
-	heroes[i].heal_want = on and i == ANA and pinned != i
+	heroes[i].heal_want = on and i == ANA and pinned != i and not heroes[i].spirit
 	heroes[i].heal = heroes[i].heal_want and not heroes[i].heal_lock and not heroes[i].down and not heroes[i].shell
 
 
 ## B: the secret bond power, once per level, when the partner is under 20% (and still up).
 func bond(i: int) -> void:
 	var mate: Dictionary = heroes[1 - i]
-	if state != "fight" or bond_used[i] or heroes[i].down or mate.down or mate.hp >= mate.max * BOND_BELOW:
+	if state != "fight" or bond_used[i] or heroes[i].down or mate.down or mate.hp >= mate.max * BOND_BELOW \
+			or heroes[i].spirit or mate.spirit:
 		return
 	bond_used[i] = true
 	if i == ASH:  # rage: hits harder, runs faster, takes less, and a burst of health
@@ -779,6 +799,7 @@ func step(dt: float) -> void:
 			h.cool = maxf(0.0, h.cool - dt)
 			h.shield_t = maxf(0.0, h.shield_t - dt)
 		_villain(dt)
+		_villain_heroes(dt)
 		_move_shots(dt)
 		_move_lobs(dt)
 		_support(dt)
@@ -1591,6 +1612,29 @@ func _villain(dt: float) -> void:
 				_ending("villain_kill")
 
 
+## Villain endings: the game plays both heroes. They guard the potion (or keep away from him) and shoot him.
+func _villain_heroes(dt: float) -> void:
+	if not enemies.has(villain.get("id", -1)):
+		return
+	var vp: Vector2 = enemies[villain.id].pos
+	for i in 2:
+		var h: Dictionary = heroes[i]
+		if h.down:
+			continue
+		var goal: Vector2 = h.pos
+		var away: Vector2 = (h.pos - vp).normalized() if h.pos.distance_to(vp) > 0.01 else Vector2.RIGHT
+		if villain.goal == "potion":  # stand between him and the potion, side by side
+			var line: Vector2 = (vp - POTION_AT).normalized() if vp.distance_to(POTION_AT) > 0.01 else Vector2(0, -1)
+			goal = POTION_AT + line * 2.6 + line.orthogonal() * (-1.3 + 2.6 * i)
+		elif h.pos.distance_to(vp) < 9.0:  # keep away from his hands
+			goal = h.pos + (away + away.orthogonal() * (0.6 if i == ASH else -0.6)).normalized() * 3.0
+		var to: Vector2 = goal - h.pos
+		if to.length() > 0.3:
+			h.pos = resolve(h.pos + to.normalized() * minf(to.length(), AI_HERO_SPEED * dt), HERO_RADIUS, circles, boxes, play)
+		if vp.distance_to(h.pos) < 13.0:
+			act(i, VILLAIN_AI_WEAPONS[i] if level >= 3 else ["stones", "cards"][i], vp - h.pos)
+
+
 func _ending(kind: String) -> void:
 	state = "ending"
 	ending = kind
@@ -1646,7 +1690,8 @@ func snapshot() -> Array:
 		heroes[ASH].rage_t, heroes[ANA].shell, bond_used[ASH], bond_used[ANA], heroes[ANA].heal_e, heroes[ANA].heal_lock,
 		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA], level, _bolt_points(),
 		_puzzle_snap(), pinned, [picks[ASH] >= 0, picks[ANA] >= 0], ending, _villain_snap(),
-		sacrificed if finale else -1, [heroes[ASH].shield_t, heroes[ANA].shield_t]]
+		sacrificed if finale else -1, [heroes[ASH].shield_t, heroes[ANA].shield_t],
+		PackedFloat32Array([heroes[ASH].pos.x, heroes[ASH].pos.y, heroes[ANA].pos.x, heroes[ANA].pos.y])]
 
 
 func _puzzle_snap() -> Array:

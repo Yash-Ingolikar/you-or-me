@@ -14,7 +14,11 @@ const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
 	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf", "res://assets/characters/zombie_commuter.glb",
 	"res://assets/characters/drone.gltf", "res://assets/characters/ninja.glb", "res://assets/characters/riot_brute.glb",
-	"res://assets/characters/it_manager.glb"]
+	"res://assets/characters/it_manager.glb",
+	"res://assets/characters/trekker.glb", "res://assets/characters/wolf.gltf", "res://assets/characters/yeti.gltf",
+	"res://assets/characters/wraith.glb", "res://assets/characters/yeti.gltf", "res://assets/characters/villain.glb",
+	"res://assets/characters/monk.glb", "res://assets/characters/guardian.glb", "res://assets/characters/monkroose.gltf",
+	"res://assets/characters/ninja.glb", "res://assets/characters/guardian.glb", "res://assets/characters/villain.glb"]
 ## Mumbai's neon lights: position, colour, energy, range
 const MUMBAI_LIGHTS := [
 	[Vector3(-27.5, 4.0, -15.0), Color(1.0, 0.55, 0.2), 2.2, 13.0],   # chai and market, west
@@ -25,8 +29,15 @@ const MUMBAI_LIGHTS := [
 	[Vector3(18.0, 6.0, -48.0), Color(0.5, 0.85, 1.0), 3.0, 16.0],    # IT tower lobby
 	[Vector3(0.0, 9.0, -6.0), Color(0.55, 0.6, 1.0), 1.2, 18.0],      # city glow over the forecourt
 ]
-const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb"]
-const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0]  # drones hover
+## Manali: the dhaba's warm lamps and the cave's cold glow. Hampi: torchlight at the fort gate and the pavilions.
+const LEVEL_LIGHTS := [[], MUMBAI_LIGHTS,
+	[[Vector3(21.0, 3.0, -24.0), Color(1.0, 0.62, 0.3), 2.0, 12.0], [Vector3(0.0, 3.0, -36.0), Color(0.4, 0.7, 1.0), 1.8, 12.0],
+	[Vector3(-18.0, 3.0, 12.0), Color(1.0, 0.65, 0.35), 1.3, 10.0]],
+	[[Vector3(0.0, 4.0, -36.0), Color(1.0, 0.55, 0.25), 2.4, 15.0], [Vector3(17.0, 3.0, -26.0), Color(1.0, 0.6, 0.3), 1.6, 10.0],
+	[Vector3(-17.0, 3.0, -26.0), Color(1.0, 0.6, 0.3), 1.6, 10.0]]]
+const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb", "res://assets/places/manali.glb",
+	"res://assets/places/hampi.glb"]
+const ENEMY_Y := [0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # drones and the wraith hover
 ## per kind, clips for the anim codes: run, attack wind-up, hit, idle, charge (brute)
 const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],
 	["Sprint", "Punch_Jab", "Hit_Chest", "Idle", "Sprint"],
@@ -36,21 +47,49 @@ const ENEMY_CLIPS := [["Jog_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", 
 	["Run", "Shoot", "Idle", "Idle", "Run"],
 	["Sprint", "Punch_Cross", "Hit_Chest", "Idle", "Sprint"],
 	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Zombie_Walk_Fwd"],
-	["Walk", "OverhandThrow", "Hit_Chest", "Idle", "Walk"]]
-const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death", "Death01", "Dead", "Death01", "Death01", "Death01"]
+	["Walk", "OverhandThrow", "Hit_Chest", "Idle", "Walk"],
+	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],    # trekker
+	["Gallop", "Attack", "Idle_HitReact1", "Idle", "Gallop"],                        # wolf
+	["Run", "Punch", "HitReact", "Idle", "Run"],                                     # bear
+	["Walk", "Spell_Simple_Shoot", "Hit_Chest", "Idle", "Walk"],                     # ice wraith
+	["Run", "Punch", "HitReact", "Idle", "Run"],                                     # alpha bear
+	["Walk", "OverhandThrow", "Hit_Chest", "Idle", "Sprint"],                        # the masked man, tech suit
+	["Sprint", "Sword_Attack", "Hit_Chest", "Idle", "Sprint"],                       # Hollow Bell monk
+	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],    # stone guardian
+	["Run", "Punch", "HitReact", "Idle", "Run"],                                     # cursed monkey
+	["Sprint", "Punch_Cross", "Hit_Chest", "Idle", "Sprint"],                        # elite ninja
+	["Zombie_Walk_Fwd", "Zombie_Scratch", "Hit_Chest", "Zombie_Idle", "Jog_Fwd"],    # stone colossus
+	["Walk", "OverhandThrow", "Hit_Chest", "Idle", "Sprint"]]                        # the masked man, turned to stone
+const ENEMY_DEATH := ["Death01", "Death01", "Death", "Death", "Death01", "Dead", "Death01", "Death01", "Death01",
+	"Death01", "Death", "Death", "Death01", "Death", "Death01", "Death01", "Death01", "Death", "Death01", "Death01", "Death01"]
 ## per kind: model scale, tint, health bar height (before scale), how many to keep ready
 const ENEMY_LOOK := [[1.0, Color(1, 1, 1), 2.1, 12], [1.0, Color(1, 1, 1), 2.1, 10],
 	[1.0, Color(0.66, 0.74, 0.58), 1.35, 14], [1.6, Color(0.78, 0.92, 0.66), 2.0, 1],
 	[1.0, Color(1, 1, 1), 2.1, 16], [1.0, Color(1, 1, 1), 1.4, 6],
-	[1.0, Color(1, 1, 1), 2.1, 8], [1.25, Color(1, 1, 1), 2.2, 4], [1.5, Color(1, 1, 1), 2.1, 1]]
-const LOOPED := ["Run", "Walk", "Idle"]
+	[1.0, Color(1, 1, 1), 2.1, 8], [1.25, Color(1, 1, 1), 2.2, 4], [1.5, Color(1, 1, 1), 2.1, 1],
+	[1.0, Color(0.85, 0.93, 1.05), 2.1, 10], [0.32, Color(0.62, 0.64, 0.7), 3.0, 10], [0.68, Color(0.55, 0.36, 0.22), 3.1, 5],
+	[1.0, Color(1, 1, 1), 2.2, 4], [0.9, Color(0.97, 0.98, 1.0), 3.1, 1], [1.1, Color(1, 1, 1), 2.1, 1],
+	[1.0, Color(1, 1, 1), 2.1, 10], [1.3, Color(1, 1, 1), 2.2, 6], [0.38, Color(0.8, 0.72, 0.85), 3.3, 10],
+	[1.05, Color(1.0, 0.55, 0.5), 2.1, 6], [2.3, Color(0.85, 0.8, 0.72), 2.1, 1], [2.2, Color(1, 1, 1), 2.1, 1]]
+const LOOPED := ["Run", "Walk", "Idle", "Gallop"]
 const STICK_CLIPS := ["Sword_Attack", "Punch_Cross", "OverhandThrow"]  # swing, backhand, overhead smash
 const ATTACK_CLIPS := ["Sword_Attack", "OverhandThrow", "Spell_Simple_Shoot", "Punch_Cross", "Pistol_Shoot"]
-const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines": "Spell_Simple_Shoot", "bloom": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
-const ALL_WEAPONS := [["stick", "stones", "laser"], ["cards", "shock"]]  # Mumbai's tech joins from level 2
-const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards", "laser": "Laser pistol", "shock": "Shock chain"}
+const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines": "Spell_Simple_Shoot", "bloom": "Spell_Simple_Shoot",
+	"dash": "Punch_Cross", "sweep": "Pistol_Shoot", "decoy": "Spell_Simple_Shoot", "emp": "Spell_Simple_Shoot",
+	"firewave": "Sword_Attack", "avalanche": "OverhandThrow", "icewall": "Spell_Simple_Shoot", "star": "Spell_Simple_Shoot",
+	"barrage": "Pistol_Shoot", "boulder": "OverhandThrow", "slowtime": "Spell_Simple_Shoot", "spirit": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
+## Each place adds one weapon per hero (the old ones are kept): the park's sticks, stones and cards; the lab's laser and
+## shock (Mumbai); the curse's fire and ice (Manali); the stolen rocket launcher and light gun (Hampi). 4 slots: from
+## Hampi on Ash has 5, and leaves one behind at the Manali campfire.
+const ALL_WEAPONS := [["stick", "stones", "laser", "fire", "rocket"], ["cards", "shock", "ice", "gun"]]
+const SLOTS := 4
+const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards", "laser": "Laser pistol", "shock": "Shock chain",
+	"fire": "Curse fire", "ice": "Ice shards", "rocket": "Rocket launcher", "gun": "Light gun"}
 const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot",
-	"laser": "Pistol_Shoot", "shock": "Spell_Simple_Shoot"}
+	"laser": "Pistol_Shoot", "shock": "Spell_Simple_Shoot", "fire": "Spell_Simple_Shoot", "ice": "Spell_Simple_Shoot",
+	"rocket": "Pistol_Shoot", "gun": "Pistol_Shoot"}
+## The computer's weapon when an enemy is out of stick reach (the first one it has, in this order).
+const AI_RANGED := [["fire", "rocket", "laser", "stones"], ["gun", "ice", "shock", "cards"]]
 const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Shoot": 1.6, "Hit_Chest": 1.6,
 	"Zombie_Scratch": 1.2, "Punch_Jab": 1.0, "Interact": 1.0, "Attack": 2.2, "Idle_Attack": 1.25, "HitReact": 1.4,
 	"HitReact_Left": 1.4, "Death": 0.8}
@@ -69,8 +108,13 @@ const LEAF_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 1, 1, 5]
 const SEA_LINK := [Vector2(-4.5, 0), Vector2(-2.8, 0), Vector2(-1, 0), Vector2(1, 0), Vector2(2.8, 0), Vector2(4.5, 0),
 	Vector2(-1, 6), Vector2(1, 6), Vector2(0, 7.4)]
 const SEA_LINK_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 2, 6, 3, 7, 6, 8, 8, 7, 6, 0, 6, 1, 7, 4, 7, 5]
+## Manali's constellation: the mountain, two peaks and the star over the higher one.
+const MOUNTAIN := [Vector2(-4.5, 0), Vector2(-2.6, 3.2), Vector2(-1.3, 1.8), Vector2(0.4, 6.2), Vector2(1.6, 4.0),
+	Vector2(2.8, 3.0), Vector2(4.5, 0), Vector2(0, 0), Vector2(0.4, 8.2)]
+const MOUNTAIN_LINES := [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 0, 3, 8]
 const CONSTELLATIONS := [{"name": "THE CUBBON LEAF", "pts": LEAF, "lines": LEAF_LINES},
-	{"name": "THE SEA LINK", "pts": SEA_LINK, "lines": SEA_LINK_LINES}]
+	{"name": "THE SEA LINK", "pts": SEA_LINK, "lines": SEA_LINK_LINES},
+	{"name": "THE MOUNTAIN", "pts": MOUNTAIN, "lines": MOUNTAIN_LINES}]
 const CAMP_LOOK := {
 	"sun_color": Color("8fa6ff"), "sun": 0.3, "sun_elev": 35.0, "sun_azim": 160.0,
 	"sky_top": Color("05071a"), "sky_horizon": Color("1d2244"), "ground": Color("0a0c12"),
@@ -78,6 +122,39 @@ const CAMP_LOOK := {
 	"ambient": 0.35, "exposure": 1.15, "saturation": 0.95, "glow": 0.9, "lamps": 0.0,
 }
 const COLORS := [Color(0.35, 0.62, 0.95), Color(0.93, 0.36, 0.42)]
+## In-game story cards: how each level starts (and how you got there), the campfire talk after it, and the endings.
+const STORY_INTRO := [
+	["Cubbon Park, Bengaluru", "A slow Sunday morning walk, hand in hand. Then the joggers stop running... and turn around."],
+	["By train to Mumbai", "The thief's phone pointed to a tech lab in the suburbs. At Andheri station, rush hour has already turned."],
+	["By bus up to Manali", "The lab's notes talked about the mountains. A blizzard is coming down the valley, and so is he."],
+	["Through the portal to Hampi", "He ran to the ruins where the curse began. At dusk, the stones of Hampi are waking up."]]
+const CAMP_TALK := [
+	["Ana: Joggers. Gardeners. Dogs. What is happening to this city?", "Ash: Someone is doing this. The thief kept saying 'the lab'... in Mumbai.",
+		"Ana: Then we take the morning train. Together."],
+	["Ash: His old boss was a monster even before the curse.", "Ana: The lab notes talk about a mountain. Manali.",
+		"Ash: Pack the warm jackets. I'll carry the chai."],
+	["Ana: He ran through a portal... to Hampi.", "Ash: Where the curse began.", "Ana: Whatever happens there... it's you and me."]]
+const CLEAR_LINES := ["Cubbon Park is safe... for now", "Mumbai can breathe again... for now", "The peak is quiet. He is gone, south, to Hampi",
+	"Hampi is quiet"]
+const BOSS_HINTS := {3: "The gardener brute! Watch for his slam and his charge",
+	8: "The IT manager! Step out of the red circles where his laptops land",
+	13: "The white alpha bear! Dodge his slam and his charge; he howls in the wolves",
+	14: "The masked man, in his tech suit! Ice falls where the red circles are",
+	19: "The stone colossus! Stone skin: the stick, stones, rockets and the laser crack it",
+	20: "The masked man, turned to stone. End this."}
+const SUMMON_LINES := {3: "The gardener whistles... his dogs come running!", 13: "The alpha howls... the wolves answer!",
+	14: "He calls the ice wraiths down from the peak!", 19: "The colossus stamps: the guardians wake up!",
+	20: "The Hollow Bell rings... his monks pour in!"}
+const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Touch each hero to make them your puppets",
+	"kill": "Bring both heroes down"}
+const ENDINGS := {
+	"good_ash": ["He stayed", "Ash gave his life so Ana could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAna walks home alone, under a sky with one new star."],
+	"good_ana": ["She stayed", "Ana gave her life so Ash could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAsh walks home alone, under a sky with one new star."],
+	"villain_potion": ["Kylian wins", "You picked different answers, and he took the potion of invincibility.\nHis name was Kylian. He lost his wife to his own formula, and now nothing can stop him."],
+	"villain_puppet": ["Kylian's puppets", "You wanted you both to live. Kylian saw to it: as his puppets.\nThe curse spreads out from Hampi, and Ash and Ana walk at his side."],
+	"villain_kill": ["Nobody stays", "You chose to go together. Kylian granted it.\nIn the rain at Hampi fort he stands alone, holding his wife's locket."],
+	"villain_lost": ["Kylian falls", "Even as Kylian you could not break them. Ash and Ana held the fort, together.\nThe curse fades with the storm."]}
+const ENDING_FOOT := "\n\nThere are 4 endings: play the final stage again to see the others.\nEnter: play the final stage again\n\nThanks for playing You or Me?   Music and sounds: CC0 and CC-BY creators, see CREDITS.md"
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -93,7 +170,7 @@ var combat := Combat.new()
 var sim_acc := 0.0
 var snap: Array = []          # latest stage snapshot (from our own Combat, or from the host)
 var enemy_views := {}         # id -> {node, ap, kind, pos, rot, anim}
-var pools := [[], [], [], [], [], [], [], [], []]
+var pools: Array = []         # per enemy kind: hidden models ready to use (filled per level, see _prefill)
 var arena: Node3D
 var arena_level := 0
 var bolt_views: Array = []   # glowing drone bolts, pooled
@@ -116,6 +193,28 @@ var saved := {}               # Save.read(): the furthest level reached, music o
 var view_as := -1  # --shot-ana: the host looks through Ana's eyes, for a picture
 var shot_aim := Vector2.ZERO  # --shot-aim: hold the aim still, for a picture
 var cool := 0.0
+var sfx: Sfx
+var gore := true               # G: blood for turned humans, or curse dust for everyone
+var left_behind := "stones"    # from Hampi on Ash has 5 weapons for 4 slots: this one stays at the Manali campfire
+var weather: GPUParticles3D    # Manali snow, Hampi's storm rain
+var weather_kind := ""
+var lightning: DirectionalLight3D
+var flash_t := 0.0
+var bolt_t := 5.0
+var flames := [null, null]     # the curse fire: a cone of flame from each hero's hands
+var flame_t := [0.0, 0.0]
+var ice_block: MeshInstance3D  # the injured chapter: the pinned hero under the ice
+var shields: Array = []        # spirit shield bubbles, per hero
+var puzzle_ring: MeshInstance3D
+var puzzle_tag: Label3D
+var walls: Array = []          # Ana's ice walls: {node, pos}
+var ending_shown := ""
+var spirit_set := -1
+var vfire_cd := 0.0
+var auto_pick := 0             # --pick=N: what an autoplay player answers at the final choice
+var auto_pick_t := 0.0
+var told := {}                 # one-time hints already shown
+var pools_ready := false
 var heal_on := false
 var guard_on := false
 var advancing := false
@@ -187,6 +286,8 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://scenes/spike.tscn")
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
+	for k in ENEMY_PATHS.size():
+		pools.append([])
 	_build_world()
 	var markers := _load_arena(0)
 	_spawn_heroes()
@@ -201,10 +302,11 @@ func _ready() -> void:
 	bubble.no_depth_test = true
 	bubble.visible = false
 	add_child(bubble)
-	for k in ENEMY_PATHS.size():
-		for i in ENEMY_LOOK[k][3]:
-			_pool_add(k)
+	pools_ready = true
+	_prefill(0)
+	_build_story_props()
 	combat.setup(markers.gates, spawns, markers.colliders, markers.play, 7)
+	combat.puzzle_at = markers.get("puzzle", combat.puzzle_at)
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(NAMES, COLORS, HERO_PATHS)
@@ -214,12 +316,16 @@ func _ready() -> void:
 	hud.host_pressed.connect(func(): net.host())
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
+	hud.choose_pressed.connect(_choose)
 	net.status_changed.connect(func(t): hud.lobby_status.text = t; _auto_code())
 	_update_slots()
 	net.partner_connected.connect(_on_partner)
 	music = Music.new()
 	music.name = "Music"
 	add_child(music)
+	sfx = Sfx.new()
+	sfx.name = "Sfx"
+	add_child(sfx)
 	saved = Save.read()
 	music.set_muted(saved.mute)
 	title_on = OS.get_cmdline_user_args().is_empty() or "--title" in OS.get_cmdline_user_args()
@@ -242,6 +348,14 @@ func _ready() -> void:
 			combat.start_stage(true)
 		elif arg == "--mumbai":  # test hook: start in Mumbai
 			_go_level(1)
+		elif arg.begins_with("--level="):  # test hook: start in level N (1-4); put it before --stage
+			_go_level(clampi(int(arg.trim_prefix("--level=")) - 1, 0, Combat.LEVELS.size() - 1))
+		elif arg.begins_with("--dev="):  # test hook: a dev panel command (choice, puzzle, boss...)
+			_apply_act(me(), "dev_" + arg.trim_prefix("--dev="), Vector2.ZERO)
+		elif arg == "--lineup":  # test hook: every Manali and Hampi enemy in two rows, frozen, for a picture
+			_lineup.call_deferred()
+		elif arg.begins_with("--pick="):  # test hook: autoplay's answer at the final choice (0-3)
+			auto_pick = clampi(int(arg.trim_prefix("--pick=")), 0, 3)
 		elif arg == "--camp":  # test hook: go straight to the campfire
 			combat.start_campfire.call_deferred()
 		elif arg.begins_with("--speed="):  # test hook: run the game faster
@@ -250,6 +364,7 @@ func _ready() -> void:
 			_shoot(arg.trim_prefix("--shot="))
 	if not title_on:
 		_say("Stage 1: %s" % combat.stages[0].name, 3.0)
+		_story_intro(arena_level)
 
 
 ## Play solo from the title screen, at the level picked there.
@@ -261,6 +376,7 @@ func _start_from_title(l: int) -> void:
 		_go_level(l)
 	combat.reset()
 	_say("%s  ·  Stage 1: %s" % [Combat.LEVELS[l].name, _stages()[0].name], 3.0)
+	_story_intro(l)
 
 
 func _leave_title() -> void:
@@ -300,7 +416,10 @@ func _on_partner() -> void:
 		for arg in OS.get_cmdline_user_args():  # test hook: meet at stage N
 			if arg.begins_with("--stage="):
 				combat.dev("stage" + arg.trim_prefix("--stage="))
+			elif arg.begins_with("--dev="):
+				_apply_act(me(), "dev_" + arg.trim_prefix("--dev="), Vector2.ZERO)
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
+	_story_intro(arena_level)
 	_update_slots()
 
 
@@ -340,6 +459,7 @@ func _go_level(l: int) -> void:
 	combat.start_level(l)
 	var mk := _load_arena(l)
 	combat.setup(mk.gates, spawns, mk.colliders, mk.play, 7 + l)
+	combat.puzzle_at = mk.get("puzzle", Vector2(0, -8))
 	combat.revives_left = keep
 	curse = -1.0
 
@@ -352,8 +472,20 @@ func _ensure_arena(l: int) -> void:
 
 
 func _apply_act(i: int, kind: String, dir: Vector2) -> void:
-	if kind == "dev_mumbai" or kind == "dev_cubbon":
-		_go_level(1 if kind == "dev_mumbai" else 0)
+	var go := ["dev_cubbon", "dev_mumbai", "dev_manali", "dev_hampi"].find(kind)
+	if go >= 0:
+		_go_level(go)
+		return
+	if kind.begins_with("pz"):  # Ana's puzzle: an arrow key (0 up, 1 right, 2 down, 3 left)
+		combat.puzzle_key(i, int(kind.substr(2)))
+		return
+	if kind.begins_with("pick"):  # the final choice; solo, your answer counts for you both
+		combat.choose(i, int(kind.substr(4)))
+		if not net.online:
+			combat.choose(1 - i, int(kind.substr(4)))
+		return
+	if kind == "vfire":  # villain endings: Ana's player hurls a boulder at a point
+		combat.villain_fire(dir)
 		return
 	if kind.begins_with("dev_"):
 		combat.dev(kind.trim_prefix("dev_"))
@@ -374,6 +506,8 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"replay":  # from the campfire on to the next level (the last one so far plays again)
 			if combat.state == "campfire" and combat.lanterns >= Combat.LANTERNS:
 				_go_level(mini(combat.level + 1, Combat.LEVELS.size() - 1))
+			elif combat.state == "ending":  # play the final stage again, for another ending
+				combat.dev("stage3")
 		_: combat.act(i, kind, dir)
 
 
@@ -393,6 +527,8 @@ func _process(delta: float) -> void:
 	if title_on:  # the title screen: the camera drifts slowly around the scene, nothing else moves
 		cam_yaw += delta * 0.05
 		sim_acc = 0.0
+	elif not camp_on and snap.size() > 40 and snap[0] == "villain":
+		_villain_frame(delta)  # a villain ending: the players are him, the game plays the heroes
 	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
@@ -401,11 +537,12 @@ func _process(delta: float) -> void:
 			sim_acc += delta
 		while sim_acc >= SIM_DT:
 			sim_acc -= SIM_DT
-			combat.set_hero_pos(me(), _flat(heroes[me()].position))
-			if net.online and not partner_target.is_empty():
-				combat.set_hero_pos(other(), _flat(partner_target.pos))
-			elif not net.online:
-				combat.set_hero_pos(other(), _flat(heroes[other()].position))
+			if combat.state != "villain":  # in a villain ending the rules move the heroes
+				combat.set_hero_pos(me(), _flat(heroes[me()].position))
+				if net.online and not partner_target.is_empty():
+					combat.set_hero_pos(other(), _flat(partner_target.pos))
+				elif not net.online:
+					combat.set_hero_pos(other(), _flat(heroes[other()].position))
 			combat.step(SIM_DT)
 		var evs := combat.events.duplicate()
 		combat.events.clear()
@@ -422,6 +559,7 @@ func _process(delta: float) -> void:
 	_draw_stage(delta)
 	_draw_aim()
 	_draw_fx(delta)
+	_draw_story(delta)
 	_send_state(delta)
 	if not camp_on and snap.size() > 28 and snap[0] == "campfire":
 		_enter_camp()  # joined during the campfire
@@ -451,7 +589,8 @@ func _stages() -> Array:
 
 
 ## Which playlist fits right now (see Music.SCENES and assets/music/README.md).
-const MUSIC_BY_STAGE := [["cubbon", "cubbon", "cubbon_boss"], ["mumbai", "mumbai_chaos", "mumbai_chaos"]]
+const MUSIC_BY_STAGE := [["cubbon", "cubbon", "cubbon_boss"], ["mumbai", "mumbai_chaos", "mumbai_chaos"],
+	["manali", "manali_boss", "manali_boss"], ["hampi", "hampi", "final"]]
 
 func _music_scene() -> String:
 	if title_on:
@@ -461,6 +600,10 @@ func _music_scene() -> String:
 	var st := String(snap[0])
 	if st == "gameover":
 		return "gameover"
+	if st == "ending":
+		return "ending"
+	if st == "choice" or st == "villain":
+		return "final"
 	if camp_on or st == "campfire":
 		return "camp"
 	var by: Array = MUSIC_BY_STAGE[clampi(arena_level, 0, MUSIC_BY_STAGE.size() - 1)]
@@ -493,6 +636,8 @@ func _local_hero(delta: float) -> void:
 		want_revive = ai.revive
 		if ai.drink:
 			_send_act("drink")
+		if ai.pz >= 0:
+			_send_act("pz%d" % ai.pz)
 		if ai.power >= 0 and power_cd <= 0.0:
 			_use_power(ai.power, ai.aim)
 		if _bond_ready(i) and power_cd <= 0.0:
@@ -520,6 +665,16 @@ func _local_hero(delta: float) -> void:
 		fire = false
 	if i == Combat.ANA and snap.size() > 22 and bool(snap[22]):
 		dir = Vector3.ZERO  # inside the diamond shell
+	if _pinned() == i:  # the injured chapter: stuck under the ice, can't move or fight
+		dir = Vector3.ZERO
+		fire = false
+		want_heal = false
+		want_guard = false
+	if _spirit() == i:  # a spirit moves and watches, nothing more
+		fire = false
+		want_heal = false
+		want_guard = false
+		want_revive = false
 	if want_heal != heal_on:
 		heal_on = want_heal
 		_send_act("heal_on" if heal_on else "heal_off")
@@ -619,12 +774,18 @@ func _partner_hero(delta: float) -> void:
 		combat.drink(i)
 	if _bond_ready(i):
 		combat.bond(i)
-	if ai.power >= 0 and combat.heroes[i].meter >= Combat.POWERS[Combat.HERO_POWERS[i][ai.power]].cost:
-		anims[i].act(POWER_CLIPS[Combat.HERO_POWERS[i][ai.power]])
+	var pw: Array = Combat.powers_for(arena_level, i)
+	if ai.power >= 0 and combat.heroes[i].meter >= Combat.POWERS[pw[ai.power]].cost and _spirit() != i:
+		anims[i].act(POWER_CLIPS[pw[ai.power]])
 		face_t[i] = 0.45
 		combat.power(i, ai.power, ai.aim)
-	var w: String = _weapons(i)[-1] if i == Combat.ANA else _weapons(i)[0 if ai.close else _weapons(i).size() - 1]
-	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0:
+	if ai.pz >= 0:
+		combat.puzzle_key(i, ai.pz)
+	if _pinned() == i:
+		ai.move = Vector3.ZERO
+		ai.fire = false
+	var w: String = _ai_weapon(i, ai.dist)
+	if ai.fire and ai.aim.length() > 0.1 and heroes[i].get_meta("cool", 0.0) <= 0.0 and _spirit() != i:
 		heroes[i].set_meta("cool", Combat.WEAPONS[w].cool)
 		face_t[i] = 0.45
 		anims[i].act(WEAPON_CLIPS[w])
@@ -651,8 +812,8 @@ func _ai(i: int) -> Dictionary:
 			best = d
 			target = v.pos
 	var out := {"move": Vector3.ZERO, "aim": target - me_p, "fire": best < 14.0, "close": best < 2.3,
-		"heal": false, "guard": false, "revive": false, "drink": false, "power": -1}
-	var want_w := (0 if best < 2.3 else _weapons(i).size() - 1) if i == Combat.ASH else _weapons(i).size() - 1
+		"heal": false, "guard": false, "revive": false, "drink": false, "power": -1, "pz": -1, "dist": best}
+	var want_w := maxi(0, _weapons(i).find(_ai_weapon(i, best)))
 	if i == me() and weapon_i != want_w and shot_aim == Vector2.ZERO:
 		weapon_i = want_w
 		_update_slots()
@@ -670,6 +831,17 @@ func _ai(i: int) -> Dictionary:
 		elif snap.size() > 3 and float(snap[3]) < 105.0 and me_p.distance_to(mate_p) < 4.5:
 			out.heal = true
 			out.fire = false
+		# a puzzle is open: go to its ring and press the arrows, one every half second
+		var pz: Array = snap[33] if snap.size() > 33 and snap[33] is Array else []
+		if not pz.is_empty() and not _down(Combat.ASH):
+			var pp := Vector2(pz[1], pz[2])
+			goal = pp
+			keep = 0.7
+			var seq: Array = pz[3]
+			if me_p.distance_to(pp) < Combat.PUZZLE_RANGE - 0.5 and h.get_meta("pz_cd", 0.0) <= 0.0 and int(pz[4]) < seq.size():
+				out.pz = int(seq[int(pz[4])])
+				h.set_meta("pz_cd", 0.45)
+			h.set_meta("pz_cd", maxf(0.0, h.get_meta("pz_cd", 0.0) - get_process_delta_time()))
 	elif best < 12.0 and best > 1.6:
 		goal = target
 		keep = 1.5
@@ -731,8 +903,8 @@ func _meter(i: int) -> float:
 ## R / F: fire a power if the meter has enough (the host checks again).
 func _use_power(slot: int, aim: Vector2) -> void:
 	var i := me()
-	var key: String = Combat.HERO_POWERS[i][slot]
-	if power_cd > 0.0 or _down(i) or _meter(i) < Combat.POWERS[key].cost or heal_on or guard_on:
+	var key: String = Combat.powers_for(arena_level, i)[slot]
+	if power_cd > 0.0 or _down(i) or _meter(i) < Combat.POWERS[key].cost or heal_on or guard_on or _pinned() == i or _spirit() == i:
 		if _meter(i) < Combat.POWERS[key].cost and not autoplay:
 			_say("%s needs a half-full power meter" % Combat.POWERS[key].name, 1.2)
 		return
@@ -778,6 +950,10 @@ func _draw_stage(delta: float) -> void:
 			boss_frac = es[j + 5]
 			hud.boss_title = str(Combat.KINDS[v.kind].name).to_upper()
 			v.bar.visible = false  # the brute's health is the big bar at the top
+	var vsn: Array = snap[37] if snap.size() > 37 and snap[37] is Array else []
+	if snap[0] == "villain" and not vsn.is_empty():  # you are him now: his bar is your health
+		boss_frac = float(vsn[3])
+		hud.boss_title = "YOU ARE KYLIAN"
 	hud.set_boss(boss_frac, delta)
 	for id in enemy_views.keys():
 		if not seen.has(id):
@@ -840,7 +1016,10 @@ func _draw_stage(delta: float) -> void:
 		var s: Dictionary = shot_views[id]
 		if s.lob:
 			s.t += delta
-			s.node.position = _arc_point(s.from, s.to, minf(1.0, s.t / s.dur))
+			if s.get("fall", false):  # the shooting star comes straight down out of the sky
+				s.node.position = s.to + Vector3(0.6, 0.2, 0) + Vector3(-0.6, 16.0, 0) * maxf(0.0, 1.0 - s.t / s.dur)
+			else:
+				s.node.position = _arc_point(s.from, s.to, minf(1.0, s.t / s.dur))
 			s.node.rotation.x += delta * 9.0
 			if s.t > s.dur + 0.5:
 				s.node.queue_free()
@@ -866,46 +1045,195 @@ func _draw_stage(delta: float) -> void:
 	var waves := maxf(1.0, float(snap[14])) if snap.size() > 14 else 3.0
 	var done := float(snap[13] if snap.size() > 14 else 0) + clampf(float(snap[1]) / waves, 0.0, 1.0)
 	var target_curse := clampf(done / _stages().size(), 0.0, 1.0) * 0.6 if snap[0] != "clear" else 0.65
-	if arena_level == 1:
-		# Mumbai: hazy evening into dusk across its first stage; the neon night waits for its later stages
+	if arena_level >= 1:
+		# Mumbai: hazy evening into the neon night; Manali: into the blizzard night; Hampi: dusk into the storm
 		target_curse = clampf(done / 3.0, 0.0, 1.0) if snap[0] != "clear" else 0.4
+		if snap[0] in ["choice", "villain", "ending"]:
+			target_curse = 1.0
 	if absf(target_curse - curse) > 0.002 and not camp_on:
 		curse = target_curse if curse < 0.0 else move_toward(curse, target_curse, delta * 0.05)
 		Look.apply(Look.at(Look.PLACES[arena_level], curse), env, sun, lamp_mats)
 	# the stick is only in Ash's hand while it is the chosen weapon (or the partner is Ash)
-	stick.visible = me() != Combat.ASH or _weapons(0)[weapon_i] == "stick"
+	var ws: Array = _weapons(0)
+	stick.visible = me() != Combat.ASH or ws[mini(weapon_i, ws.size() - 1)] == "stick"
+
+
+## Sounds per enemy kind: its voice on a wind-up, and its death (bank, pitch). See assets/sfx/CREDITS.md.
+const KIND_VOICE := [["zombie", 1.0], ["", 1.0], ["dog", 1.0], ["roar", 0.9], ["zombie", 0.9], ["drone", 1.0], ["", 1.0],
+	["zombie", 0.8], ["", 1.0], ["zombie", 0.75], ["wolf", 1.0], ["bear", 1.0], ["ice", 0.6], ["bear", 0.8], ["villain", 1.0],
+	["", 1.0], ["crumble", 1.3], ["dog", 1.7], ["", 1.0], ["roar", 0.7], ["villain", 0.8]]
+const KIND_DIE := [["zombie_die", 1.0], ["poof", 1.0], ["dog_die", 1.0], ["zombie_die", 0.75], ["zombie_die", 1.0], ["zap", 0.8],
+	["poof", 1.0], ["zombie_die", 0.85], ["zombie_die", 0.9], ["zombie_die", 0.8], ["dog_die", 0.85], ["bear", 0.75],
+	["poof", 0.7], ["bear", 0.6], ["villain_die", 1.0], ["poof", 1.0], ["crumble", 1.0], ["dog_die", 1.5], ["poof", 0.9],
+	["crumble", 0.7], ["villain_die", 0.8]]
+## How each kind goes: 0 gore (turned humans), 1 curse dust, 2 crumbling stone, 3 sparks (machines)
+const KIND_DEATH_FX := [0, 1, 1, 0, 0, 3, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 2, 1, 1, 2, 2]
+const STONE_KINDS := [16, 19, 20]
+const SHOT_SOUND := {"cards": "card", "laser": "laser", "ice": "ice", "gun": "gun", "rocket": "rocket"}
+const LOB_SOUND := {"stones": "throw", "avalanche": "throw", "star": "power", "rocket_lob": "rocket"}
+
+
+func _sound(ev: Array) -> void:
+	match ev[0]:
+		"swing": sfx.play("swing", heroes[ev[1]].position, 1.0 if ev.size() < 5 or int(ev[4]) < 2 else 0.8)
+		"shot": sfx.play(SHOT_SOUND.get(str(ev[2]), "card"), Vector3(ev[3], 1.2, ev[4]))
+		"lob": sfx.play(LOB_SOUND.get(str(ev[7]) if ev.size() > 7 else "stones", "throw"), Vector3(ev[2], 1.2, ev[3]),
+			0.7 if ev.size() > 7 and ev[7] == "avalanche" else 1.0)
+		"flame": sfx.play("flame", heroes[ev[1]].position)
+		"chain": sfx.play("zap", heroes[ev[1]].position)
+		"hit":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty():
+				var big: bool = ev.size() > 2 and float(ev[2]) >= 60.0
+				sfx.play("clang" if v.kind in STONE_KINDS else ("hit_heavy" if big else "hit"), v.node.position)
+		"stone", "block", "guard_break":
+			var at: Vector3 = heroes[Combat.ASH].position
+			if ev[0] != "guard_break" and enemy_views.has(ev[1]):
+				at = enemy_views[ev[1]].node.position
+			sfx.play("clang", at)
+		"boom": sfx.play("boom", Vector3(ev[1], 0.5, ev[2]), 1.0 if float(ev[3]) >= 2.0 else 1.25)
+		"windup":
+			var v: Dictionary = enemy_views.get(ev[1], {})
+			if not v.is_empty() and randf() < 0.45 and KIND_VOICE[v.kind][0] != "":
+				sfx.play(KIND_VOICE[v.kind][0], v.node.position, KIND_VOICE[v.kind][1])
+		"slam":
+			sfx.play("thud", Vector3(ev[2], 0.3, ev[3]), 0.8)
+		"boss", "summon":
+			var bv: Dictionary = enemy_views.get(ev[1], {})
+			var at: Vector3 = bv.node.position if not bv.is_empty() else heroes[me()].position
+			sfx.play("roar", at, 0.8 if ev[0] == "boss" else 1.15)
+		"line":
+			var lv: Dictionary = enemy_views.get(ev[1], {})
+			if not lv.is_empty() and lv.kind in [Combat.SUIT, Combat.GIANT] and randf() < 0.6:
+				sfx.play("villain", lv.node.position, 1.0 if lv.kind == Combat.SUIT else 0.85)
+		"laptop": sfx.play("throw", heroes[me()].position, 0.9)
+		"land": sfx.play("thud", Vector3(ev[1], 0.3, ev[2]))
+		"cell": sfx.play("zap", Vector3(ev[1], 0.3, ev[2]), 0.6)
+		"bolt": sfx.play("laser", enemy_views[ev[1]].node.position if enemy_views.has(ev[1]) else null, 0.75)
+		"die":
+			var d: Array = KIND_DIE[ev[2]]
+			sfx.play(d[0], Vector3(ev[3], 1.0, ev[4]), d[1])
+		"hurt": sfx.play("ash_hurt" if ev[1] == Combat.ASH else "ana_hurt", heroes[ev[1]].position)
+		"down": sfx.play("ash_down" if ev[1] == Combat.ASH else "ana_down", heroes[ev[1]].position)
+		"revived": sfx.play("revive")
+		"drink": sfx.play("drink")
+		"pickup": sfx.play("pickup")
+		"heal_dry": sfx.play("pz_wrong", null, 0.8)
+		"power", "bond":
+			sfx.play("power", heroes[ev[1]].position)
+			if ev[0] == "bond" and ev[2] == "rage":
+				sfx.play("roar", heroes[ev[1]].position, 1.3)
+		"wave": sfx.play("wave")
+		"stage_clear", "clear", "constellation", "pz_done": sfx.play("clear")
+		"failed", "gameover": sfx.play("fail")
+		"lantern": sfx.play("lantern", null, 0.9 + 0.04 * float(ev[1]))
+		"pz_ok": sfx.play("pz_ok", null, 1.0 + 0.08 * float(ev[1]))
+		"pz_wrong": sfx.play("pz_wrong")
+		"pz_lock", "puzzle", "picked": sfx.play("pz_lock")
+		"escape": sfx.play("portal", Vector3(ev[2], 1.0, ev[3]))
+		"choice", "mismatch", "villain": sfx.play("villain")
+		"sacrifice": sfx.play("revive", null, 0.7)
+		"pinned": sfx.play("crumble")
+		"unpinned", "thaw": sfx.play("ice", null, 0.8)
+		"ending": sfx.play("villain_die" if str(ev[1]).begins_with("good") or ev[1] == "villain_lost" else "villain")
 
 
 func _fx(ev: Array) -> void:
-	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived", "stage_clear", "boss", "gameover", "campfire", "constellation"]:
+	if ev[0] in ["wave", "clear", "failed", "reset", "down", "revived", "stage_clear", "boss", "gameover", "campfire", "constellation",
+			"choice", "picks", "sacrifice", "villain", "ending", "escape", "pinned", "unpinned", "puzzle", "pz_done", "level"]:
 		print("event %s: %s" % [NAMES[me()], ev])
+	_sound(ev)
 	match ev[0]:
 		"shot":
-			var m := MeshInstance3D.new()
-			var laser: bool = ev[2] == "laser"
-			if laser:  # a red-hot bolt, long and thin along its flight
-				var cap := CapsuleMesh.new()
-				cap.radius = 0.07
-				cap.height = 1.1
-				m.mesh = cap
-				m.material_override = laser_mat
-				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			else:
-				m.mesh = meshes.card
+			var m := _shot_node(str(ev[2]))
 			add_child(m)
 			m.position = Vector3(ev[3], 1.2, ev[4])
-			if laser:
+			var spin: bool = m.mesh == meshes.card
+			if not spin:  # bolts, shards and rockets fly nose first
 				m.basis = Basis.looking_at(Vector3(ev[5], 0, ev[6]), Vector3.UP) * Basis(Vector3.RIGHT, PI / 2.0)
 			var w: Dictionary = Combat.WEAPONS[ev[2]]
 			shot_views[ev[1]] = {"node": m, "lob": false, "dir": Vector3(ev[5], 0, ev[6]), "left": float(w.range), "speed": float(w.speed),
-				"spin": not laser}
+				"spin": spin}
 		"lob":
-			var m := MeshInstance3D.new()
-			m.mesh = meshes.stone
+			var wk: String = str(ev[7]) if ev.size() > 7 else "stones"
+			var m := _lob_node(wk)
 			add_child(m)
 			var from := Vector3(ev[2], 0, ev[3])
 			m.position = _arc_point(from, Vector3(ev[4], 0, ev[5]), 0.0)
-			shot_views[ev[1]] = {"node": m, "lob": true, "from": from, "to": Vector3(ev[4], 0, ev[5]), "t": 0.0, "dur": float(ev[6])}
+			shot_views[ev[1]] = {"node": m, "lob": true, "from": from, "to": Vector3(ev[4], 0, ev[5]), "t": 0.0, "dur": float(ev[6]),
+				"fall": wk == "star"}
+		"flame":
+			_flame(int(ev[1]), Vector2(ev[2], ev[3]))
+		"boom":  # rockets, the shooting star and the avalanche go off
+			var at := Vector3(ev[1], 0, ev[2])
+			var r: float = ev[3]
+			var wk: String = str(ev[4])
+			var c := Color(1.0, 0.55, 0.2) if wk.begins_with("rocket") else (Color(0.8, 0.9, 1.0) if wk == "avalanche" else Color(1.0, 0.95, 0.6))
+			_zone(3.0, at, r + 0.4, 0.45, Color(c, 1.0), Color.WHITE, true)
+			_puff(at + Vector3(0, 0.5, 0), Color(c.r * 2.0, c.g * 2.0, c.b * 2.0), 30, 0.5)
+			_puff(at + Vector3(0, 0.3, 0), Color(0.4, 0.38, 0.36) if wk != "avalanche" else Color(0.9, 0.95, 1.0), 22, 0.9)
+			shake = maxf(shake, 0.22 if r >= 2.0 else 0.12)
+		"move_hero":  # a dash, or the rules putting a hero somewhere (the villain ending)
+			heroes[ev[1]].position = Vector3(ev[2], 0, ev[3])
+		"stone":
+			var sv2: Dictionary = enemy_views.get(ev[1], {})
+			if not sv2.is_empty():
+				_puff(sv2.node.position + Vector3(0, 1.2, 0), Color(0.75, 0.72, 0.66), 8, 0.3)
+			_hint("stone", "Stone skin! Only the stick, stones, rockets and the laser crack it", 3.5)
+		"thaw":
+			_puff(Vector3(ev[1], 0.6, ev[2]), Color(0.7, 0.9, 1.2), 24, 0.6)
+			var best_w: Dictionary = {}
+			for wv in walls:
+				if best_w.is_empty() or wv.pos.distance_to(Vector2(ev[1], ev[2])) < best_w.pos.distance_to(Vector2(ev[1], ev[2])):
+					best_w = wv
+			if not best_w.is_empty():
+				best_w.node.queue_free()
+				walls.erase(best_w)
+		"escape":  # the masked man tears open a portal and is gone
+			var at := Vector3(ev[2], 0, ev[3])
+			_zone(1.0, at, 2.2, 2.6, Color(0.55, 0.2, 1.0, 0.95), Color(0.3, 1.0, 0.5, 1.0), false,
+				_ring_parts(meshes.bit, 40, 1.8, 2.4, Color(0.7, 0.4, 2.2)))
+			_puff(at + Vector3(0, 1.2, 0), Color(0.8, 0.4, 2.0), 60, 0.9)
+			shake = maxf(shake, 0.3)
+			hud.show_story("He escaped", "The masked man tore open a portal and was gone. The curse pulls him south, to the ruins of Hampi.", 6.0)
+		"puzzle":
+			_say("%s!  Ana: stand in the glowing ring and press the arrow keys.  Ash: guard her" % Combat.PUZZLES.get(ev[1], "A puzzle"), 4.0)
+		"pz_wrong":
+			_pop(heroes[Combat.ANA].position + Vector3(0, 2.4, 0), "Wrong! Start the lock again", Color(1.0, 0.45, 0.4), 46)
+		"pz_lock":
+			_pop(heroes[Combat.ANA].position + Vector3(0, 2.4, 0), "Lock %d of %d open" % [ev[1], ev[2]], Color(0.6, 1.0, 0.8), 52)
+		"pz_done":
+			_say("Ana did it! The way is open", 3.0)
+			if snap.size() > 33 and snap[33] is Array and not (snap[33] as Array).is_empty():
+				_puff(Vector3(snap[33][1], 0.8, snap[33][2]), Color(0.6, 1.6, 1.0), 40, 0.8)
+		"pinned":
+			var pi: int = ev[1]
+			hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
+				NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
+			_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
+			shake = maxf(shake, 0.35)
+		"unpinned":
+			hud.show_story("Together again", "The ice cracks, and %s is free." % NAMES[ev[1]], 4.0)
+			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(0.8, 0.95, 1.2), 40, 0.7)
+		"choice":
+			hud.show_story("You or Me?", "He is on his knees. One life can end this, and it will cost one.", 4.0)
+		"picked":
+			_say("%s has locked an answer" % NAMES[ev[1]], 2.5)
+		"picks":
+			_say("Ash chose: %s     Ana chose: %s" % [Combat.PICKS[ev[1]], Combat.PICKS[ev[2]]], 5.0)
+		"sacrifice":
+			var si: int = ev[1]
+			if si == Combat.ASH:
+				hud.show_story("He stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
+			else:
+				hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
+			_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+		"mismatch":
+			hud.show_story("Picked different answers", "You did not choose the same. The masked man gets up, laughing.", 5.0)
+		"villain":
+			var g: String = str(ev[1])
+			var how := "Ash's PC walks him (WASD), Ana's PC hurls boulders (click)." if net.online else "WASD walks him, click hurls boulders."
+			hud.show_story("Now you are him", "%s.\n%s" % [GOAL_TEXT.get(g, ""), how], 7.0)
 		"splash":
 			if shot_views.has(ev[1]):
 				shot_views[ev[1]].node.queue_free()
@@ -957,11 +1285,15 @@ func _fx(ev: Array) -> void:
 				_puff(Vector3(ev[2] + cos(a) * ev[4] * 0.8, 0.15, ev[3] + sin(a) * ev[4] * 0.8), Color(0.55, 0.47, 0.36), 8, 0.6)
 			shake = maxf(shake, 0.3)
 		"boss":
-			if str(ev[2]) == "The IT manager":
-				_say("The IT manager! Step out of the red circles where his laptops land", 3.5)
+			var bk := -1
+			if enemy_views.has(ev[1]):
+				bk = enemy_views[ev[1]].kind
 			else:
-				_say("The gardener brute! Watch for his slam and his charge", 3.5)
-		"laptop":  # a laptop flies from his hand to a red circle on the ground
+				for k in Combat.KINDS.size():
+					if Combat.KINDS[k].get("name", "") == str(ev[2]):
+						bk = k
+			_say(BOSS_HINTS.get(bk, str(ev[2]) + "!"), 3.5)
+		"laptop":  # a laptop (or a chunk of ice, or a boulder) flies from his hand to a red circle on the ground
 			var to := Vector3(ev[2], 0, ev[3])
 			var from := to
 			var bv: Dictionary = enemy_views.get(ev[1], {})
@@ -973,7 +1305,7 @@ func _fx(ev: Array) -> void:
 			mk.global_position = to + Vector3(0, 0.07, 0)
 			mk.scale = Vector3(ev[4], 1, ev[4])
 			mk.set_instance_shader_parameter("fill", 0.05)
-			var lap := _laptop()
+			var lap := _thrown(str(ev[6]) if ev.size() > 6 else "laptop")
 			add_child(lap)
 			lap.position = from + Vector3(0, 2.6, 0)
 			lob_views.append({"node": lap, "marker": mk, "from": from + Vector3(0, 2.6, 0), "to": to, "t": 0.0, "dur": float(ev[5])})
@@ -1045,8 +1377,8 @@ func _fx(ev: Array) -> void:
 			_pop(heroes[Combat.ANA].position + Vector3(0, 2.3, 0), "Heal empty", Color(0.7, 0.9, 0.75), 46)
 		"summon":
 			var sv: Dictionary = enemy_views.get(ev[1], {})
-			if sv.is_empty() or sv.kind == Combat.BRUTE:
-				_say("The gardener whistles... his dogs come running!", 2.0)
+			if not sv.is_empty() and SUMMON_LINES.has(sv.kind):
+				_say(SUMMON_LINES[sv.kind], 2.0)
 		"guard_break":
 			_puff(heroes[Combat.ASH].position + Vector3(0, 1.0, 0), Color(0.5, 0.8, 1.0), 40, 0.7)
 			_pop(heroes[Combat.ASH].position + Vector3(0, 2.3, 0), "Guard broken!", Color(0.6, 0.85, 1.0), 48)
@@ -1075,17 +1407,84 @@ func _fx(ev: Array) -> void:
 				"bloom":
 					_zone(1.0, at, r, float(ev[6]), Color(1.0, 0.45, 0.72, 0.9), Color(0.55, 1.0, 0.65, 1.0), false,
 						_ring_parts(_quad(0.24, plus_mat), 40, r * 0.8, 1.6, Color(0.6, 2.4, 1.0)))
+				"dash", "boulder":  # a charge / a boulder rolling down a lane: from (ev5, ev6) to (ev3, ev4)
+					var from := Vector3(ev[5], 0, ev[6])
+					if key == "dash":
+						_streak(from + Vector3(0, 1.0, 0), at + Vector3(0, 1.0, 0), Color(0.6, 1.4, 2.4), 0.4, 0.35, false)
+						for k in 6:
+							_puff(from.lerp(at, k / 5.0) + Vector3(0, 0.3, 0), Color(0.6, 0.55, 0.5), 5, 0.4)
+					else:
+						_roll_boulder(from, at)
+				"sweep":
+					_zone(3.0, at, r, 0.4, Color(1.0, 0.3, 0.3, 1.0), Color(1.0, 0.8, 0.8), true)
+				"firewave":
+					_zone(3.0, at, r, 0.6, Color(1.0, 0.55, 0.2, 1.0), Color(1.0, 0.9, 0.5), true)
+					for k in 16:
+						var ang := TAU * k / 16.0
+						_puff(at + Vector3(cos(ang) * r * 0.7, 0.4, sin(ang) * r * 0.7), Color(2.2, 0.9, 0.25), 6, 0.5)
+				"emp":
+					_zone(3.0, at, r, 0.5, Color(0.45, 0.85, 1.0, 1.0), Color.WHITE, true)
+					_puff(at + Vector3(0, 1.0, 0), Color(0.8, 1.8, 2.4), 30, 0.4)
+				"decoy":  # a glowing copy of Ash that the enemies chase
+					var dn := MeshInstance3D.new()
+					var dm := CapsuleMesh.new()
+					dm.radius = 0.32
+					dm.height = 1.7
+					dn.mesh = dm
+					dn.material_override = _glow_mat(Color(0.25, 0.55, 1.0, 0.45), false)
+					add_child(dn)
+					dn.position = at + Vector3(0, 0.85, 0)
+					var tag := _text3d("Decoy", 40, Color(0.7, 0.85, 1.0))
+					dn.add_child(tag)
+					tag.position = Vector3(0, 1.2, 0)
+					_temp(dn, float(ev[6]))
+				"avalanche", "star", "barrage":  # where it will come down
+					_zone(3.0, at, r, 0.9, Color(1.0, 0.85, 0.6, 0.8), Color.WHITE, false)
+				"icewall":  # a wall of ice across the aim (it melts with a "thaw")
+					var wn := MeshInstance3D.new()
+					var wb := BoxMesh.new()
+					wb.size = Vector3(float(ev[5]) * 2.0, 1.6, 0.9)
+					wn.mesh = wb
+					var im := StandardMaterial3D.new()
+					im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+					im.albedo_color = Color(0.7, 0.9, 1.0, 0.55)
+					im.emission_enabled = true
+					im.emission = Color(0.4, 0.7, 1.0)
+					im.emission_energy_multiplier = 0.6
+					im.roughness = 0.1
+					wn.material_override = im
+					add_child(wn)
+					wn.position = at + Vector3(0, 0.8, 0)
+					wn.rotation.y = -float(ev[6])
+					walls.append({"node": wn, "pos": Vector2(at.x, at.z)})
+					_puff(at + Vector3(0, 0.8, 0), Color(0.8, 0.95, 1.2), 30, 0.6)
+				"slowtime":
+					_zone(1.0, at, r, float(ev[6]), Color(0.5, 0.6, 1.0, 0.6), Color(0.9, 0.9, 1.0, 1.0), false)
+				"spirit":
+					for hh in heroes:
+						_puff(hh.position + Vector3(0, 1.2, 0), Color(1.0, 0.95, 0.7), 30, 0.7)
 		"strike", "cancel":
 			var v: Dictionary = enemy_views.get(ev[1], {})
 			if not v.is_empty():
 				v.wind_t = 0.0
 				v.marker.visible = false
 		"die":
-			# turned humans bleed; the thieves and the dogs go up in curse dust
-			var big: bool = Combat.KINDS[ev[2]].get("boss", false) or ev[2] == Combat.RIOT
-			var c := Color(0.45, 0.05, 0.05) if ev[2] in [Combat.JOGGER, Combat.BRUTE, Combat.COMMUTER, Combat.RIOT, Combat.MANAGER] \
-				else Color(0.55, 0.3, 0.85)
-			_puff(Vector3(ev[3], 0.9, ev[4]), c, 60 if big else 28, 0.9 if big else 0.7)
+			# turned humans bleed (G turns it off), animals, ninjas, thieves and monks go up in curse dust,
+			# statues crumble, machines spark
+			var kd: int = ev[2]
+			var big: bool = Combat.KINDS[kd].get("boss", false) or kd in [Combat.RIOT, Combat.BEAR, Combat.GUARDIAN]
+			var at := Vector3(ev[3], 0.9, ev[4])
+			match KIND_DEATH_FX[kd]:
+				0:
+					_puff(at, Color(0.45, 0.05, 0.05) if gore else Color(0.42, 0.32, 0.55), 60 if big else 28, 0.9 if big else 0.7)
+				1:
+					_puff(at, Color(0.6, 0.9, 1.4) if kd == Combat.WRAITH else Color(0.55, 0.3, 0.85), 60 if big else 28, 0.9 if big else 0.7)
+				2:
+					var sz: float = ENEMY_LOOK[kd][0]
+					_puff(at * Vector3(1, sz, 1), Color(0.55, 0.52, 0.47), 70 if big else 36, 1.0)
+					_puff(Vector3(at.x, 0.3, at.z), Color(0.35, 0.33, 0.3), 30, 1.3)
+				3:
+					_puff(at, Color(2.0, 1.5, 0.5), 12, 0.35)
 			if big:
 				shake = maxf(shake, 0.35)
 		"hurt":
@@ -1112,17 +1511,20 @@ func _fx(ev: Array) -> void:
 			_say("Ash is back on his feet.  No revive left: don't fall again!", 3.0)
 		"gameover":
 			shake = 0.35
-			_say("GAME OVER  ·  Ash fell with no revive left.  Back to the start of Cubbon Park", 6.0)
+			_say("GAME OVER  ·  Ash fell with no revive left.  Back to the start of %s" % Combat.LEVELS[arena_level].name, 6.0)
 		"campfire":
 			_enter_camp()
 			saved = Save.reach(arena_level + 1)  # this level is cleared: the next one opens on the title screen
 			_say("Campfire.  You are both healed", 3.0)
+			if arena_level < CAMP_TALK.size():
+				hud.show_story("By the campfire", "\n".join(CAMP_TALK[arena_level]), 14.0)
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
 		"level":
 			_exit_camp()
 			_ensure_arena(int(ev[1]))
 			_say("Level %d: %s" % [int(ev[1]) + 1, ev[2]], 3.5)
+			_story_intro(int(ev[1]))
 		"bolt":
 			if enemy_views.has(ev[1]):
 				_puff(enemy_views[ev[1]].node.position + Vector3(0, 1.5, 0), Color(0.4, 1.6, 2.0), 6, 0.25)
@@ -1140,12 +1542,15 @@ func _fx(ev: Array) -> void:
 			advancing = true
 			_say("Stage clear!  Next: %s" % ev[2], 4.5)
 		"clear":
-			_say("%s is safe... for now" % Combat.LEVELS[arena_level].name, 4.0)
+			_say(CLEAR_LINES[mini(arena_level, CLEAR_LINES.size() - 1)], 4.0)
 		"failed":
 			_say("Ana fell. Restarting the stage...", 3.5)
 		"reset":
 			_exit_camp()
 			bond_hint = false
+			for wv in walls:
+				wv.node.queue_free()
+			walls.clear()
 			if not advancing:  # a new level or a failed stage starts at the gate; the next stage goes on from here
 				var i := me()
 				heroes[i].position = Vector3(spawns[i].x, 0, spawns[i].y)
@@ -1450,6 +1855,10 @@ func _draw_aim() -> void:
 ## Healing (link, rising + signs, numbers) and the power zones on the ground.
 func _draw_fx(delta: float) -> void:
 	_draw_bolts()
+	for fi in 2:
+		flame_t[fi] = maxf(0.0, flame_t[fi] - delta)
+		if flames[fi] != null:
+			flames[fi].emitting = flame_t[fi] > 0.0
 	for l in lob_views.duplicate():
 		l.t += delta
 		var f := clampf(l.t / l.dur, 0.0, 1.0)
@@ -1474,7 +1883,7 @@ func _draw_fx(delta: float) -> void:
 		var bv: Dictionary = enemy_views.get(bubble_id, {})
 		bubble.visible = bubble_t > 0.0 and not bv.is_empty()
 		if bubble.visible:
-			bubble.global_position = bv.node.position + Vector3(0, 3.0, 0)
+			bubble.global_position = bv.node.position + Vector3(0, 0.3 + 1.9 * float(ENEMY_LOOK[bv.kind][0]), 0)
 	var healing: bool = snap.size() > 16 and bool(snap[16]) and snap[0] == "fight" and not camp_on
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
@@ -1518,6 +1927,7 @@ func _draw_fx(delta: float) -> void:
 		heal_acc += Combat.HEAL_RATE * delta
 		if heal_acc >= Combat.HEAL_RATE and healing:
 			heal_acc = 0.0
+			sfx.play("heal", ash)
 			_pop(ash + Vector3(0, 2.0, 0), "+%d" % int(Combat.HEAL_RATE), Color(0.45, 1.0, 0.55), 56)
 	else:
 		heal_acc = 0.0
@@ -1759,6 +2169,10 @@ func _camera(delta: float) -> void:
 	var a: Vector3 = heroes[0].position
 	var b: Vector3 = heroes[1].position
 	var target := (a + b) * 0.5
+	var vv := _villain_view()
+	if not vv.is_empty():  # a villain ending: the camera is on him (and keeps the heroes in view)
+		a = vv.node.position
+		target = a.lerp(Combat.POTION_AT.x * Vector3.RIGHT + Combat.POTION_AT.y * Vector3.BACK, 0.25)
 	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45) * (1.0 - 0.14 * ease(punch, 0.6))
 	var off := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * CAM_DIST * zoom
 	var want := target + off
@@ -1799,6 +2213,21 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_slots()
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	var st: String = String(snap[0]) if snap.size() else ""
+	if event.keycode >= KEY_1 and event.keycode <= KEY_6:
+		var n: int = event.keycode - KEY_1
+		if Input.is_key_pressed(KEY_T) and n < Hud.PHRASES.size():  # the quick-phrase wheel
+			_say_phrase(n)
+			return
+		if st == "choice" and n < Combat.PICKS.size():
+			_choose(n)
+			return
+		if camp_on and _camp_pick(n):
+			return
+	if event.keycode in [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT] and me() == Combat.ANA and snap.size() > 33 \
+			and snap[33] is Array and not (snap[33] as Array).is_empty():
+		_send_act("pz%d" % [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT].find(event.keycode))
+		return
 	match event.keycode:
 		KEY_1, KEY_2, KEY_3, KEY_4:
 			var w: int = event.keycode - KEY_1
@@ -1813,6 +2242,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if snap.size() > 28 and snap[0] == "campfire" and int(snap[28]) >= Combat.LANTERNS:
 				_send_act("replay")
+			elif st == "ending":
+				_send_act("replay")
+		KEY_G:
+			gore = not gore
+			_say("Gore on" if gore else "Gore off: curse dust for everyone", 1.5)
+		KEY_N:
+			sfx.set_muted(not sfx.muted)
+			_say("Sound effects off" if sfx.muted else "Sound effects on", 1.5)
 		KEY_H: hud.toggle_tips()
 		KEY_M:
 			music.set_muted(not music.muted)
@@ -1832,7 +2269,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_pitch = deg_to_rad(48.0)
 		KEY_F2:
 			curse = fmod(curse + 0.5, 1.5)
-			Look.apply(Look.at(Look.CUBBON, curse), env, sun, lamp_mats)
+			Look.apply(Look.at(Look.PLACES[arena_level], curse), env, sun, lamp_mats)
 		KEY_ESCAPE: get_tree().quit()
 
 
@@ -2222,6 +2659,7 @@ func _exit_camp() -> void:
 	camp.visible = false
 	hold_on = false
 	cam.fov = 50.0
+	hud.show_loadout("")
 	curse = -1.0  # _draw_stage puts the park's look back
 	hud.set_camp(false)
 	partner_target = {}
@@ -2294,8 +2732,18 @@ func _camp_frame(delta: float) -> void:
 	if lines_t >= 0.0:
 		lines_t += delta
 		_draw_lines()
+	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
+	var all_next: Array = ALL_WEAPONS[me()].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= next_l)
+	if all_next.size() > SLOTS:  # Ash's weapon pick before Hampi: 5 weapons, 4 slots
+		var keys := []
+		for k in all_next.size():
+			keys.append("%d %s%s" % [k + 1, WEAPON_NAMES[all_next[k]], "  (stays here)" if all_next[k] == left_behind else ""])
+		hud.show_loadout("Pick your 4 weapons for %s: press 1-%d to leave one behind\n%s" % [Combat.LEVELS[next_l].name, all_next.size(),
+			"     ".join(keys)])
+	else:
+		hud.show_loadout("")
 	if lit >= Combat.LANTERNS:
-		hud.set_camp(true, "Enter: on to Mumbai" if arena_level == 0 else "Enter: play Mumbai again   ·   Manali comes next")
+		hud.set_camp(true, "Enter: on to %s" % Combat.LEVELS[next_l].name)
 	else:
 		hud.set_camp(true, "Hold SPACE together to hold hands        %s %s     %s %s        Lanterns  %d / %d" % [
 			NAMES[0], "holding" if holding[0] else "...", NAMES[1], "holding" if holding[1] else "...", lit, Combat.LANTERNS])
@@ -2364,6 +2812,11 @@ func _build_world() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 55.0
 	add_child(sun)
+	lightning = DirectionalLight3D.new()  # Hampi's storm: a cold flash now and then
+	lightning.light_color = Color(0.75, 0.82, 1.0)
+	lightning.light_energy = 0.0
+	lightning.rotation_degrees = Vector3(-65, 30, 0)
+	add_child(lightning)
 	cam = Camera3D.new()
 	cam.fov = 50.0
 	cam.far = 400.0
@@ -2398,6 +2851,8 @@ func _load_arena(l: int) -> Dictionary:
 			out.colliders = JSON.parse_string(str(ex.data))
 		elif n.name == "BOUNDS":
 			out.play = float(ex.play)
+		elif n.name == "PUZZLE":
+			out.puzzle = Vector2(p.x, p.z)
 	if spawns.size() < 2 or spawns[0] == null:
 		spawns = [Vector2(-0.7, 24), Vector2(0.7, 24)]
 	var seen := {}
@@ -2414,8 +2869,11 @@ func _load_arena(l: int) -> Dictionary:
 			if mat is BaseMaterial3D and mat.resource_name.contains("Lamp_Glow") and not seen.has(mat):
 				seen[mat] = true
 				lamp_mats.append(mat)
-	if l == 1:  # Mumbai's neon spills onto the ground: a few coloured lights, no shadows (cheap on laptops)
-		for li in MUMBAI_LIGHTS:
+	if pools_ready:
+		_prefill(l)
+	# Mumbai's neon, Manali's lamps, Hampi's torches: a few coloured lights, no shadows (cheap on laptops)
+	if l < LEVEL_LIGHTS.size():
+		for li in LEVEL_LIGHTS[l]:
 			var o := OmniLight3D.new()
 			o.position = li[0]
 			o.light_color = li[1]
@@ -2503,8 +2961,8 @@ func _pool_add(kind: int) -> void:
 	for clip in LOOPED:
 		if ap.has_animation(clip):
 			ap.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	if look[1] != Color(1, 1, 1):
-		_tint(n, look[1])
+	if look[1] != Color(1, 1, 1) or TINT_STYLE.has(kind):
+		_tint(n, look[1], TINT_STYLE.get(kind, ""))
 	var marker := _marker(Color(1.0, 0.12, 0.08, 0.75), Combat.STRIKE_COS, 0.0)
 	marker.top_level = true
 	marker.visible = false
@@ -2530,17 +2988,23 @@ func _pool_add(kind: int) -> void:
 
 
 ## Recolour a zombie-kit model (one tinted copy of each material, shared by the whole pool).
+## Bears are the Yeti on a grey copy of its fur, tinted (brown bears, a white alpha); the giant is the suit half turned to stone.
+const TINT_STYLE := {11: "grey", 13: "grey", 20: "stone"}
 var tints := {}
-func _tint(n: Node3D, c: Color) -> void:
+func _tint(n: Node3D, c: Color, style := "") -> void:
 	for m in n.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		for k in mi.mesh.get_surface_count():
 			var src := mi.mesh.surface_get_material(k)
 			if not (src is BaseMaterial3D):
 				continue
-			var key := "%s/%s" % [src.get_instance_id(), c]
+			var key := "%s/%s/%s" % [src.get_instance_id(), c, style]
 			if not tints.has(key):
 				var t: BaseMaterial3D = src.duplicate()
+				if style == "grey" and t.albedo_texture:
+					t.albedo_texture = load("res://assets/characters/yeti_fur_grey.png")
+				elif style == "stone":
+					t.albedo_color = t.albedo_color.lerp(Color(0.56, 0.53, 0.49), 0.7)
 				t.albedo_color = t.albedo_color * c
 				tints[key] = t
 			mi.set_surface_override_material(k, tints[key])
@@ -2576,22 +3040,485 @@ static func _flat(v: Vector3) -> Vector2:
 # ---------------------------------------------------------------- HUD (see hud.gd)
 
 ## The weapons a hero has on this level (the lab's tech only from Mumbai on).
-func _weapons(i: int) -> Array:
-	return ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= arena_level)
+func _weapons(i: int, l := -1) -> Array:
+	var lv := arena_level if l < 0 else l
+	var ws: Array = ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= lv)
+	if ws.size() > SLOTS:  # 4 slots: one stays behind (picked at the campfire; the stones if none was picked)
+		ws.erase(left_behind if left_behind in ws else "stones")
+	return ws
+
+
+## The computer's weapon: the stick up close (Ash), otherwise its best ranged one (fire only when in reach).
+func _ai_weapon(i: int, dist: float) -> String:
+	var ws := _weapons(i)
+	if i == Combat.ASH and dist < 2.3 and "stick" in ws:
+		return "stick"
+	for w in AI_RANGED[i]:
+		if w in ws and (w != "fire" or dist < float(Combat.WEAPONS.fire.reach)):
+			return w
+	return ws[-1]
 
 
 func _update_slots() -> void:
 	if hud == null:
 		return
 	weapon_i = mini(weapon_i, _weapons(me()).size() - 1)
-	hud.set_slots(_weapons(me()), weapon_i, WEAPON_NAMES, me())
+	hud.set_slots(_weapons(me()), weapon_i, WEAPON_NAMES, me(), arena_level)
 
 
 func _say(text: String, t: float) -> void:
 	hud.say(text, t)
 
 
+# ---------------------------------------------------------------- story, puzzles, the final choice (build 16)
+
+## Fill the enemy pools for a level's kinds (and the ones its bosses call in), so nothing loads mid-fight.
+func _prefill(l: int) -> void:
+	var kinds := {}
+	for st in Combat.LEVELS[l].stages:
+		for wd in st.waves:
+			for k in Combat.wave_kinds(wd):
+				kinds[k] = true
+	for k in kinds.keys():
+		if Combat.KINDS[k].has("summon_kind"):
+			kinds[Combat.KINDS[k].summon_kind] = true
+	for k in kinds:
+		while pools[k].size() < int(ENEMY_LOOK[k][3]):
+			_pool_add(k)
+
+
+func _build_story_props() -> void:
+	ice_block = MeshInstance3D.new()
+	var ib := BoxMesh.new()
+	ib.size = Vector3(1.3, 1.9, 1.3)
+	ice_block.mesh = ib
+	var im := StandardMaterial3D.new()
+	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	im.albedo_color = Color(0.72, 0.9, 1.0, 0.45)
+	im.emission_enabled = true
+	im.emission = Color(0.35, 0.65, 1.0)
+	im.emission_energy_multiplier = 0.5
+	im.roughness = 0.05
+	ice_block.material_override = im
+	ice_block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ice_block.visible = false
+	add_child(ice_block)
+	for i in 2:
+		var sh := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		sh.mesh = sm
+		sh.material_override = _glow_mat(Color(1.0, 0.9, 0.55, 0.22), false)
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sh.visible = false
+		add_child(sh)
+		shields.append(sh)
+	puzzle_ring = _marker(Color(0.4, 1.0, 0.8, 0.8), -1.0, 0.08)
+	puzzle_ring.top_level = true
+	puzzle_ring.visible = false
+	puzzle_ring.scale = Vector3(Combat.PUZZLE_RANGE, 1, Combat.PUZZLE_RANGE)
+	puzzle_ring.set_instance_shader_parameter("fill", 0.15)
+	add_child(puzzle_ring)
+	puzzle_tag = _text3d("", 64, Color(0.75, 1.0, 0.9))
+	puzzle_tag.no_depth_test = true
+	puzzle_tag.visible = false
+	add_child(puzzle_tag)
+
+
+## A story card when a level starts: where you are, and how you got here.
+func _story_intro(l: int) -> void:
+	if hud != null and l < STORY_INTRO.size():
+		hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
+
+
+func _hint(key: String, text: String, t: float) -> void:
+	if not told.has(key):
+		told[key] = true
+		_say(text, t)
+
+
+func _temp(n: Node, life: float) -> void:
+	get_tree().create_timer(life).timeout.connect(n.queue_free)
+
+
+func _pinned() -> int:
+	return int(snap[34]) if snap.size() > 34 else -1
+
+
+func _spirit() -> int:
+	return int(snap[38]) if snap.size() > 38 else -1
+
+
+## The final choice: 1-4 or a button. Each player answers in secret; solo, it counts for you both.
+func _choose(pick: int) -> void:
+	if snap.size() > 35 and snap[0] == "choice" and not bool(snap[35][me()]):
+		_send_act("pick%d" % pick)
+
+
+func _say_phrase(k: int) -> void:
+	if net.online:
+		_phrase.rpc(me(), k)
+	else:
+		_phrase(me(), k)
+
+
+@rpc("any_peer", "reliable", "call_local")
+func _phrase(i: int, k: int) -> void:
+	if i < 0 or i > 1 or k < 0 or k >= Hud.PHRASES.size():
+		return
+	_pop(heroes[i].position + Vector3(0, 2.8, 0), Hud.PHRASES[k], COLORS[i].lightened(0.45), 58)
+	sfx.play("pickup", heroes[i].position, 1.3)
+
+
+## At the campfire before Hampi, Ash picks which of his 5 weapons stays behind (keys 1-5).
+func _camp_pick(n: int) -> bool:
+	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
+	var all_next: Array = ALL_WEAPONS[me()].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= next_l)
+	if all_next.size() <= SLOTS or n >= all_next.size():
+		return false
+	left_behind = all_next[n]
+	_say("%s stays at the campfire" % WEAPON_NAMES[left_behind], 2.0)
+	return true
+
+
+func _villain_view() -> Dictionary:
+	if snap.size() < 38 or snap[0] != "villain" or not (snap[37] is Array) or (snap[37] as Array).is_empty():
+		return {}
+	return enemy_views.get(int(snap[37][0]), {})
+
+
+## A villain ending: the game moves the heroes (positions in the snapshot); the players are him.
+## Ash's PC walks him (WASD), Ana's PC hurls boulders (left click); solo, you do both.
+func _villain_frame(delta: float) -> void:
+	var hp: PackedFloat32Array = snap[40]
+	var vv := _villain_view()
+	var vpos: Vector2 = vv.pos if not vv.is_empty() else Vector2.ZERO
+	for i in 2:
+		var h: Node3D = heroes[i]
+		var want := Vector3(hp[i * 2], 0, hp[i * 2 + 1])
+		var moving := h.position.distance_to(want) > 0.04
+		h.position = h.position.lerp(want, minf(1.0, 12.0 * delta))
+		var to := vpos - _flat(h.position)
+		h.rotation.y = lerp_angle(h.rotation.y, atan2(to.x, to.y), minf(1.0, 10.0 * delta))
+		var a: HeroAnim = anims[i]
+		if _down(i):
+			a.set_base("Death01")
+		elif moving:
+			a.set_base("Jog_Fwd")
+		else:
+			a.set_base("Idle")
+		a.process(delta)
+	vfire_cd = maxf(0.0, vfire_cd - delta)
+	var move := Vector2.ZERO
+	var fire := false
+	var at := Vector2.ZERO
+	var vs: Array = snap[37]
+	if autoplay or not get_window().has_focus():  # test runs: walk to the goal, throw at the nearest hero
+		var near := Vector2(hp[0], hp[1]) if _down(Combat.ANA) or (not _down(Combat.ASH) and vpos.distance_to(Vector2(hp[0], hp[1])) < vpos.distance_to(Vector2(hp[2], hp[3]))) else Vector2(hp[2], hp[3])
+		var goal: Vector2 = Combat.POTION_AT if not vs.is_empty() and vs[1] == "potion" else near
+		if vpos.distance_to(goal) > 0.8:
+			move = (goal - vpos).normalized()
+		fire = vpos.distance_to(near) < 13.0
+		at = near
+	elif not hud.code_edit.has_focus():
+		var d3 := Vector3(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0,
+			float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))).rotated(Vector3.UP, cam_yaw)
+		move = Vector2(d3.x, d3.z)
+		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui()
+		at = _mouse_ground()
+	if not is_client():
+		combat.villain_move(move)
+		if fire and not net.online:
+			combat.villain_fire(at)
+	elif fire and vfire_cd <= 0.0:
+		vfire_cd = 0.3
+		_send_act("vfire", at)
+
+
+## Per frame: the puzzle ring, the pinned hero's ice, the choice and ending cards, spirits, shields, weather.
+func _draw_story(delta: float) -> void:
+	if snap.size() < 41:
+		return
+	var st := String(snap[0])
+	var pz: Array = snap[33] if snap[33] is Array else []
+	if pz.is_empty() or camp_on:
+		puzzle_ring.visible = false
+		puzzle_tag.visible = false
+		hud.show_puzzle("")
+	else:
+		var pp := Vector3(pz[1], 0.07, pz[2])
+		puzzle_ring.visible = true
+		puzzle_ring.global_position = pp
+		puzzle_ring.set_instance_shader_parameter("fill", 0.15 + 0.1 * sin(Time.get_ticks_msec() / 200.0))
+		var seq: Array = pz[3]
+		var parts := []
+		for k in seq.size():
+			parts.append("✓" if k < int(pz[4]) else ("[%s]" % Hud.ARROWS[int(seq[k])] if k == int(pz[4]) else Hud.ARROWS[int(seq[k])]))
+		puzzle_tag.visible = true
+		puzzle_tag.text = " ".join(parts)
+		puzzle_tag.global_position = pp + Vector3(0, 2.9, 0)
+		var lock := "Lock %d of %d" % [int(pz[5]) + 1, Combat.PUZZLE_LOCKS]
+		if me() == Combat.ANA:
+			hud.show_puzzle("%s  ·  %s\nStand in the ring and press the arrow keys:   %s" % [Combat.PUZZLES.get(pz[0], ""), lock, " ".join(parts)])
+		else:
+			hud.show_puzzle("%s  ·  %s\nGuard Ana while she works" % [Combat.PUZZLES.get(pz[0], ""), lock])
+	var pin := _pinned()
+	ice_block.visible = pin >= 0 and st == "fight" and not camp_on
+	if ice_block.visible:
+		ice_block.global_position = heroes[pin].position + Vector3(0, 0.9, 0)
+	# the final choice: in secret, both players lock one answer
+	var locked: bool = snap[35] is Array and bool(snap[35][me()])
+	hud.show_choice(st == "choice", ("Your answer is locked. Waiting for %s..." % NAMES[other()]) if locked else
+		"One of you can end this, and it will cost a life. Choose in secret (keys 1-4 or click).\nYou both have to pick the same answer." +
+		("" if net.online else "\n(Playing solo: your answer counts for you both.)"), locked)
+	if st == "choice" and autoplay and not locked:
+		auto_pick_t += delta
+		if auto_pick_t > 2.0:
+			auto_pick_t = 0.0
+			_choose(auto_pick)
+	var vs: Array = snap[37] if snap[37] is Array else []
+	if st == "villain" and not vs.is_empty():
+		hud.show_goal("YOU ARE KYLIAN  ·  %s  ·  %d%%" % [GOAL_TEXT.get(vs[1], ""), int(float(vs[2]) * 100.0)])
+	else:
+		hud.show_goal("")
+	var ek := String(snap[36])
+	if st == "ending" and ek != ending_shown and ENDINGS.has(ek):
+		ending_shown = ek
+		hud.show_ending(ENDINGS[ek][0], ENDINGS[ek][1] + ENDING_FOOT)
+	elif st != "ending" and ending_shown != "":
+		ending_shown = ""
+		hud.show_ending("", "")
+	# the sacrificed hero: a see-through spirit
+	var sp := _spirit()
+	if sp != spirit_set:
+		for i in 2:
+			for m in heroes[i].find_children("*", "GeometryInstance3D", true, false):
+				(m as GeometryInstance3D).transparency = 0.6 if i == sp else 0.0
+		spirit_set = sp
+	var sh: Array = snap[39] if snap[39] is Array else [0.0, 0.0]
+	for i in 2:
+		shields[i].visible = float(sh[i]) > 0.0 and not camp_on
+		if shields[i].visible:
+			shields[i].global_position = heroes[i].position + Vector3(0, 1.0, 0)
+	hud.show_phrases(Input.is_key_pressed(KEY_T) and not hud.code_edit.has_focus() and not title_on)
+	_weather(delta, st)
+	var amb := []
+	if camp_on:
+		amb.append("amb_fire")
+	elif not title_on:
+		if arena_level == 1:
+			amb.append("amb_crowd")
+		elif arena_level == 2:
+			amb.append("amb_wind")
+		if weather_kind == "rain":
+			amb.append("amb_rain")
+	sfx.ambience(amb)
+
+
+## Manali: snow all the time. Hampi: rain and lightning in the last stage and the finale.
+func _weather(delta: float, st: String) -> void:
+	var want := ""
+	if not camp_on and not title_on:
+		if arena_level == 2:
+			want = "snow"
+		elif arena_level == 3 and (int(snap[13]) == 2 or st in ["choice", "villain", "ending"]):
+			want = "rain"
+	if want != weather_kind:
+		weather_kind = want
+		if weather:
+			weather.queue_free()
+			weather = null
+		if want != "":
+			weather = _make_weather(want)
+	if weather:
+		weather.global_position = (heroes[0].position + heroes[1].position) * 0.5 + Vector3(0, 13.0 if want == "snow" else 11.0, 0)
+	flash_t = maxf(0.0, flash_t - delta)
+	if want == "rain":
+		bolt_t -= delta
+		if bolt_t <= 0.0:
+			bolt_t = randf_range(5.0, 11.0)
+			flash_t = 0.3
+			get_tree().create_timer(randf_range(0.3, 1.2)).timeout.connect(func(): sfx.play("boom", null, 0.42, 2.0))
+	lightning.light_energy = 0.0 if flash_t <= 0.0 else (3.5 if fmod(flash_t, 0.12) > 0.05 else 1.2) * flash_t / 0.3
+
+
+func _make_weather(kind: String) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	var m := ParticleProcessMaterial.new()
+	m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	m.emission_box_extents = Vector3(24, 1, 24)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var q := QuadMesh.new()
+	if kind == "snow":
+		p.amount = 1400
+		p.lifetime = 7.0
+		m.direction = Vector3(0.3, -1, 0.1)
+		m.spread = 20.0
+		m.initial_velocity_min = 1.0
+		m.initial_velocity_max = 2.2
+		m.gravity = Vector3(0.7, -1.3, 0.25)
+		m.scale_min = 0.6
+		m.scale_max = 1.4
+		q.size = Vector2(0.09, 0.09)
+		mat.albedo_color = Color(1, 1, 1, 0.9)
+		mat.albedo_texture = _soft_dot()
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	else:
+		p.amount = 2200
+		p.lifetime = 0.8
+		m.direction = Vector3(0.08, -1, 0)
+		m.spread = 3.0
+		m.initial_velocity_min = 22.0
+		m.initial_velocity_max = 26.0
+		m.gravity = Vector3(0, -9.8, 0)
+		q.size = Vector2(0.025, 0.7)
+		mat.albedo_color = Color(0.72, 0.8, 0.95, 0.38)
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	p.preprocess = p.lifetime
+	q.material = mat
+	p.process_material = m
+	p.draw_pass_1 = q
+	p.local_coords = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-30, -20, -30), Vector3(60, 40, 60))
+	add_child(p)
+	return p
+
+
+func _shot_node(weapon: String) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var looks := {"laser": [0.07, 1.1, Color(2.4, 0.35, 0.3)], "ice": [0.09, 0.7, Color(0.6, 1.6, 2.4)],
+		"gun": [0.05, 0.55, Color(2.6, 2.3, 1.1)], "rocket": [0.14, 0.8, Color(2.2, 0.9, 0.3)]}
+	if not looks.has(weapon):
+		m.mesh = meshes.card
+		return m
+	var cap := CapsuleMesh.new()
+	cap.radius = looks[weapon][0]
+	cap.height = looks[weapon][1]
+	m.mesh = cap
+	if weapon == "laser":
+		m.material_override = laser_mat
+	else:
+		if not meshes.has("mat_" + weapon):
+			meshes["mat_" + weapon] = _glow_mat(looks[weapon][2], false)
+		m.material_override = meshes["mat_" + weapon]
+	return m
+
+
+func _lob_node(weapon: String) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	match weapon:
+		"avalanche":
+			var sb := SphereMesh.new()
+			sb.radius = 0.55
+			sb.height = 1.1
+			var sm := StandardMaterial3D.new()
+			sm.albedo_color = Color(0.95, 0.97, 1.0)
+			sb.material = sm
+			m.mesh = sb
+		"star":
+			var st := SphereMesh.new()
+			st.radius = 0.35
+			st.height = 0.7
+			m.mesh = st
+			m.material_override = _glow_mat(Color(2.6, 2.4, 1.5), false)
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		"rocket_lob":
+			return _shot_node("rocket")
+		_:
+			m.mesh = meshes.stone
+	return m
+
+
+## What a boss throws: a laptop (the IT manager), a chunk of ice (the suit), a boulder (the giant, and you as him).
+func _thrown(look: String) -> Node3D:
+	if look == "laptop":
+		return _laptop()
+	var m := MeshInstance3D.new()
+	if look == "ice":
+		var b := BoxMesh.new()
+		b.size = Vector3(0.55, 0.45, 0.5)
+		m.mesh = b
+		m.material_override = _glow_mat(Color(0.5, 0.85, 1.4, 0.8), false)
+	else:
+		var r := SphereMesh.new()
+		r.radius = 0.5
+		r.height = 0.9
+		var rm := StandardMaterial3D.new()
+		rm.albedo_color = Color(0.5, 0.46, 0.42)
+		rm.roughness = 1.0
+		r.material = rm
+		m.mesh = r
+	return m
+
+
+## Ash's boulder power: a rock that rolls down the lane.
+func _roll_boulder(from: Vector3, to: Vector3) -> void:
+	var b: MeshInstance3D = _thrown("rock") as MeshInstance3D
+	b.scale = Vector3.ONE * 1.8
+	add_child(b)
+	b.position = from + Vector3(0, 0.9, 0)
+	var tw := create_tween()
+	tw.tween_property(b, "position", to + Vector3(0, 0.9, 0), 0.55)
+	tw.parallel().tween_property(b, "rotation:x", -12.0, 0.55)
+	tw.tween_callback(b.queue_free)
+	for k in 5:
+		_puff(from.lerp(to, k / 4.0) + Vector3(0, 0.2, 0), Color(0.55, 0.5, 0.42), 6, 0.6)
+	shake = maxf(shake, 0.2)
+
+
+## The curse fire: a short cone of flame from the hero's hands, kept alive while the button is held.
+func _flame(i: int, d: Vector2) -> void:
+	if flames[i] == null:
+		var p := CPUParticles3D.new()
+		p.amount = 70
+		p.lifetime = 0.45
+		p.local_coords = false
+		p.mesh = _quad(0.4, _glow_mat(Color(2.2, 0.85, 0.25, 0.8), true))
+		p.direction = Vector3(0, 0, -1)
+		p.spread = 16.0
+		p.initial_velocity_min = 7.0
+		p.initial_velocity_max = 10.5
+		p.gravity = Vector3(0, 2.0, 0)
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.5
+		var c := Curve.new()
+		c.add_point(Vector2(0, 0.5))
+		c.add_point(Vector2(0.3, 1.0))
+		c.add_point(Vector2(1, 0.0))
+		p.scale_amount_curve = c
+		add_child(p)
+		flames[i] = p
+	flame_t[i] = 0.22
+	var f: CPUParticles3D = flames[i]
+	var d3 := Vector3(d.x, 0, d.y).normalized()
+	f.global_position = heroes[i].position + d3 * 0.55 + Vector3(0, 1.1, 0)
+	f.global_basis = Basis.looking_at(d3, Vector3.UP)
+	f.emitting = true
+
+
 # ---------------------------------------------------------------- test helpers
+
+func _lineup() -> void:
+	combat.god = true
+	force_heal = true
+	for k in range(Combat.TREKKER, Combat.GIANT + 1):
+		var n := k - Combat.TREKKER
+		var id := combat.spawn(k, Vector2(-6.5 + (n % 6) * 2.6, spawns[0].y - 2.5 - 4.5 * float(n / 6)))
+		combat.enemies[id].stun = 999.0
+	await get_tree().create_timer(1.0).timeout
+	hud.show_story("", "", 0.01)
+	for v in enemy_views.values():
+		var tag := _text3d(Combat.KIND_NAMES[v.kind], 40, Color.WHITE)
+		tag.no_depth_test = true
+		v.node.add_child(tag)
+		tag.position = Vector3(0, 0.5 / float(ENEMY_LOOK[v.kind][0]), 0)
+		tag.scale = Vector3.ONE / float(ENEMY_LOOK[v.kind][0])
+
 
 func _auto_code() -> void:
 	for arg in OS.get_cmdline_user_args():

@@ -88,6 +88,14 @@ for i, (x, z, s) in enumerate(((-15.0, 12.0, 1.5), (16.0, 16.0, 1.3), (-4.0, -12
                                (-20.0, -6.0, 1.2))):  # cover inside the arena
     S.add("Boulder", rocks[i % 3], x, z, rot=rng.uniform(0, 6.3), scale=s, y=-0.3)
     colliders["circles"].append([x, z, 1.45 * s])
+pebbles = [nat(f"Pebble_Round_{i}") for i in (1, 2, 3)]
+for t in pebbles:
+    for i in range(len(t.data.materials)):
+        t.data.materials[i] = granite
+pp = P.poisson(rng, 160, lambda: (rng.uniform(-PLAY, PLAY), rng.uniform(-PLAY, PLAY)),
+               lambda x, z: not (abs(x) < 3 and abs(z - 4) < 3), 2.2)
+for i, (x, z) in enumerate(pp):  # loose stones and rubble on the dusty ground (walk-over, no colliders)
+    S.add("Pebble", pebbles[i % 3], x, z, rot=rng.uniform(0, 6.3), scale=rng.uniform(0.8, 2.2), y=-0.05)
 
 # ------------------------------------------------------------------ the bazaar colonnades east and west
 column = ruin("Column_Round")

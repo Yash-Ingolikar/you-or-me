@@ -7,11 +7,13 @@ signal host_pressed
 signal join_pressed(code: String)
 signal dev_pressed(cmd: String)
 signal start_pressed(level: int)
+signal choose_pressed(pick: int)
 
 ## Dev mode buttons (F3), for testing: label, command.
 const DEV_BUTTONS := [["Stage 1", "stage1"], ["Stage 2", "stage2"], ["Stage 3", "stage3"], ["Boss fight", "boss"],
 	["Campfire", "camp"], ["Clear wave", "wave"], ["God mode", "god"], ["Full power", "power"],
-	["+3 potions", "potions"], ["Refill revive", "revive"], ["Cubbon Park", "cubbon"], ["Mumbai", "mumbai"]]
+	["+3 potions", "potions"], ["Refill revive", "revive"], ["Cubbon Park", "cubbon"], ["Mumbai", "mumbai"],
+	["Manali", "manali"], ["Hampi", "hampi"], ["Final choice", "choice"], ["Solve puzzle", "puzzle"]]
 
 const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui/stones.svg",
 	"cards": "res://assets/ui/cards.svg", "potion": "res://assets/ui/potion.svg",
@@ -19,7 +21,16 @@ const ICONS := {"stick": "res://assets/ui/stick.svg", "stones": "res://assets/ui
 	"guard": "res://assets/ui/guard.svg", "heal": "res://assets/ui/heal.svg",
 	"slam": "res://assets/ui/slam.svg", "volley": "res://assets/ui/volley.svg",
 	"vines": "res://assets/ui/vines.svg", "bloom": "res://assets/ui/bloom.svg",
-	"rage": "res://assets/ui/rage.svg", "shell": "res://assets/ui/shell.svg"}
+	"rage": "res://assets/ui/rage.svg", "shell": "res://assets/ui/shell.svg",
+	"fire": "res://assets/ui/fire.svg", "ice": "res://assets/ui/ice.svg", "rocket": "res://assets/ui/rocket.svg",
+	"gun": "res://assets/ui/gun.svg", "dash": "res://assets/ui/dash.svg", "sweep": "res://assets/ui/sweep.svg",
+	"decoy": "res://assets/ui/decoy.svg", "emp": "res://assets/ui/emp.svg", "firewave": "res://assets/ui/firewave.svg",
+	"avalanche": "res://assets/ui/avalanche.svg", "icewall": "res://assets/ui/icewall.svg", "star": "res://assets/ui/star.svg",
+	"barrage": "res://assets/ui/barrage.svg", "boulder": "res://assets/ui/boulder.svg", "slowtime": "res://assets/ui/slowtime.svg",
+	"spirit": "res://assets/ui/spirit.svg"}
+## The quick-phrase wheel (hold T, press 1-6), like the old radio messages.
+const PHRASES := ["Help!", "Behind you!", "Heal me", "Follow me", "Wait here", "<3"]
+const ARROWS := ["↑", "→", "↓", "←"]
 ## bond power per hero: icon, name, colour (B, once per level, when the partner is under 20%)
 const BOND := [["rage", "Rage", Color(1.0, 0.45, 0.2)], ["shell", "Diamond shell", Color(0.6, 0.92, 1.0)]]
 ## right-click ability per hero: icon, name, slot colour
@@ -225,7 +236,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	lobby.anchor_top = 1.0
 	lobby.anchor_bottom = 1.0
 	lobby.offset_left = 16.0
-	lobby.offset_bottom = -16.0
+	lobby.offset_bottom = -124.0  # above the weapon bar
 	lobby.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	var lv := VBoxContainer.new()
 	lobby.add_child(lv)
@@ -255,6 +266,164 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	fps_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	fps_label.offset_right = -14.0
 	fps_label.offset_bottom = -10.0
+	_build_extras()
+
+
+# ---------------------------------------------------------------- build 16: story, puzzle, choice, ending, loadout, phrases
+
+var story: PanelContainer
+var story_title: Label
+var story_text: Label
+var story_t := 0.0
+var puzzle_box: PanelContainer
+var puzzle_label: Label
+var choice_box: PanelContainer
+var choice_label: Label
+var choice_btns: Array = []
+var ending_box: PanelContainer
+var ending_title: Label
+var ending_text: Label
+var loadout_label: Label
+var phrase_box: PanelContainer
+var goal_label: Label
+
+
+func _center_panel(c: Color, top: float) -> PanelContainer:
+	var p := _panel(c, 16)
+	root.add_child(p)
+	p.anchor_left = 0.5
+	p.anchor_right = 0.5
+	p.anchor_top = top
+	p.anchor_bottom = top
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BOTH
+	p.visible = false
+	return p
+
+
+func _build_extras() -> void:
+	story = _center_panel(Color(0.04, 0.04, 0.07, 0.8), 0.3)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 8)
+	story.add_child(sv)
+	story_title = _label(sv, 30, GOLD)
+	story_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	story_text = _label(sv, 17, TEXT)
+	story_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	story_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story_text.custom_minimum_size = Vector2(620, 0)
+	puzzle_box = _center_panel(Color(0.05, 0.08, 0.1, 0.85), 0.72)
+	puzzle_label = _label(puzzle_box, 20, TEXT)
+	puzzle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	goal_label = _label(root, 20, GOLD)
+	goal_label.anchor_left = 0.5
+	goal_label.anchor_right = 0.5
+	goal_label.anchor_top = 0.14
+	goal_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	goal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	goal_label.visible = false
+	choice_box = _center_panel(Color(0.05, 0.03, 0.06, 0.9), 0.5)
+	choice_box.mouse_filter = Control.MOUSE_FILTER_STOP
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 12)
+	choice_box.add_child(cv)
+	var ct := _label(cv, 34, GOLD)
+	ct.text = "You or Me?"
+	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	choice_label = _label(cv, 16, TEXT)
+	choice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	choice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	choice_label.custom_minimum_size = Vector2(560, 0)
+	var row := GridContainer.new()
+	row.columns = 2
+	row.add_theme_constant_override("h_separation", 12)
+	row.add_theme_constant_override("v_separation", 10)
+	cv.add_child(row)
+	var subs := ["Ash gives his life", "Ana gives her life", "Neither of us dies", "We both go"]
+	for k in Combat.PICKS.size():
+		var b := Button.new()
+		b.text = "%d.  %s\n%s" % [k + 1, Combat.PICKS[k], subs[k]]
+		b.custom_minimum_size = Vector2(270, 64)
+		b.focus_mode = Control.FOCUS_NONE
+		var pk := k
+		b.pressed.connect(func(): choose_pressed.emit(pk))
+		row.add_child(b)
+		choice_btns.append(b)
+	ending_box = _center_panel(Color(0.02, 0.02, 0.04, 0.92), 0.5)
+	var ev := VBoxContainer.new()
+	ev.add_theme_constant_override("separation", 12)
+	ending_box.add_child(ev)
+	ending_title = _label(ev, 40, GOLD)
+	ending_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ending_text = _label(ev, 16, TEXT)
+	ending_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ending_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ending_text.custom_minimum_size = Vector2(680, 0)
+	loadout_label = _label(root, 16, TEXT)
+	loadout_label.anchor_left = 0.5
+	loadout_label.anchor_right = 0.5
+	loadout_label.anchor_top = 0.62
+	loadout_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	loadout_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loadout_label.visible = false
+	phrase_box = _center_panel(Color(0.05, 0.06, 0.09, 0.85), 0.6)
+	var pl := _label(phrase_box, 18, TEXT)
+	var lines := []
+	for k in PHRASES.size():
+		lines.append("%d  %s" % [k + 1, PHRASES[k]])
+	pl.text = "QUICK PHRASE (keep T held)\n" + "\n".join(lines)
+
+
+## A story card in the middle of the screen (it does not stop the game).
+func show_story(head: String, body: String, t := 6.0) -> void:
+	story_title.text = head
+	story_text.text = body
+	story_t = t
+	story.visible = true
+
+
+func show_puzzle(text: String) -> void:
+	puzzle_box.visible = text != ""
+	puzzle_label.text = text
+
+
+func show_choice(on: bool, text := "", locked := false) -> void:
+	choice_box.visible = on
+	choice_label.text = text
+	for b in choice_btns:
+		b.disabled = locked
+
+
+func show_ending(head: String, body: String) -> void:
+	ending_box.visible = head != ""
+	ending_title.text = head
+	ending_text.text = body
+	if head != "":
+		story.visible = false
+		choice_box.visible = false
+		puzzle_box.visible = false
+
+
+func show_goal(text: String) -> void:
+	goal_label.visible = text != ""
+	goal_label.text = text
+
+
+func show_loadout(text: String) -> void:
+	loadout_label.visible = text != ""
+	loadout_label.text = text
+
+
+func show_phrases(on: bool) -> void:
+	phrase_box.visible = on
+
+
+func _tick_extras(delta: float) -> void:
+	if story_t > 0.0:
+		story_t -= delta
+		story.modulate.a = clampf(story_t / 0.6, 0.0, 1.0)
+		if story_t <= 0.0:
+			story.visible = false
 
 
 # ---------------------------------------------------------------- building blocks
@@ -415,7 +584,7 @@ func _freeze(vp: SubViewport) -> void:
 
 # ---------------------------------------------------------------- updates
 
-func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> void:
+func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int, level := 0) -> void:
 	for c in slots_box.get_children():
 		c.queue_free()
 	for j in weapons.size():
@@ -433,7 +602,7 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int) -> vo
 	guard_bar.position = Vector2(4, 50)
 	powers.clear()
 	for j in 2:
-		var key: String = Combat.HERO_POWERS[hero][j]
+		var key: String = Combat.powers_for(level, hero)[j]
 		var p := _slot(ICONS[key], "RF"[j], Combat.POWERS[key].name, false, GOLD)
 		p["ready"] = false
 		p.img.modulate.a = 0.35
@@ -632,6 +801,7 @@ func hurt() -> void:
 
 
 func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) -> void:
+	_tick_extras(delta)
 	banner_t -= delta
 	banner.visible = banner_t > 0.0
 	hurt_t = maxf(0.0, hurt_t - delta)
