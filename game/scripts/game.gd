@@ -2880,6 +2880,7 @@ func _build_camp() -> void:
 	camp_light = OmniLight3D.new()
 	camp_light.light_color = Color(1.0, 0.58, 0.28)
 	camp_light.omni_range = 11.0
+	camp_light.light_volumetric_fog_energy = 0.25  # build 22: no foggy glow round the campfire
 	camp_light.position = Vector3(0, 0.9, 0)
 	camp.add_child(camp_light)
 	# stars: one MultiMesh of tiny quads on a dome

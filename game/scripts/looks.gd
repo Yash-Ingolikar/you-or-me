@@ -20,7 +20,7 @@ extends Node3D
 
 const TREE_COUNT := [36, 10, 34, 22]   # per map, on high (half on low)
 const GRASS_COUNT := [700, 0, 260, 420]
-const VOL_FOG := [0.012, 0.022, 0.03, 0.016]  # volumetric fog density per map
+const VOL_FOG := [0.0035, 0.006, 0.008, 0.0045]  # volumetric fog density per map (build 22: a third, Yash found it too hazy)
 const VOL_ALBEDO := [Color(1.0, 0.96, 0.88), Color(0.85, 0.82, 0.9), Color(0.92, 0.95, 1.0), Color(1.0, 0.86, 0.7)]
 const GROUND_ALBEDO_HEIGHT := ["MI_Ground_Park", "MI_Asphalt", "MI_Concrete", "MI_Hampi_Ground_In",
 	"MI_Hampi_Ground_Out", "MI_Granite", "MI_Stone", "MI_Ground_Outer"]
@@ -106,16 +106,14 @@ func _light(hi: bool) -> void:
 	if hi:
 		env.volumetric_fog_density = VOL_FOG[level]
 		env.volumetric_fog_albedo = VOL_ALBEDO[level]
-		env.volumetric_fog_anisotropy = 0.55
+		env.volumetric_fog_anisotropy = 0.3
 		env.volumetric_fog_length = 70.0
-		env.volumetric_fog_sky_affect = 0.25
-		sun.light_volumetric_fog_energy = 1.2
+		env.volumetric_fog_sky_affect = 0.08
+		sun.light_volumetric_fog_energy = 0.5
 	for o in game.arena.find_children("*", "OmniLight3D", true, false):
-		(o as OmniLight3D).light_volumetric_fog_energy = 2.5  # lamp and torch halos in the fog
-	env.glow_bloom = 0.06 if hi else 0.02
-	env.glow_strength = 1.15 if hi else 1.0
-	env.set_glow_level(5, hi)
-	env.set_glow_level(6, hi)
+		(o as OmniLight3D).light_volumetric_fog_energy = 0.5  # a faint halo round lamps and torches
+	env.glow_bloom = 0.012 if hi else 0.0  # build 22: bloom only on the brightest lights
+	env.glow_strength = 1.0
 	for mat in game.lamp_mats:
 		if mat is BaseMaterial3D:
 			(mat as BaseMaterial3D).emission_energy_multiplier = maxf((mat as BaseMaterial3D).emission_energy_multiplier, 2.2)
