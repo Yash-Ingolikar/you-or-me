@@ -1074,7 +1074,10 @@ def stage(t):
         cheek = bone(stay, "Head", (-dx * 0.045, -0.105, 0.055))
         gone.reach(gs, cheek + Vector((-dx * 0.05, -0.02, -0.055)), cup, fingers=(dx * 0.75, 0.15, 0.75), palm=(dx * 0.45, 0.9, 0.0))
         gone.open_hand(gs, 0.6 * cup)
-        stay.reach(ss, bone(gone, "spine_03", (dx * 0.17, -0.08, -0.03)), cup, fingers=(-dx, 0.2, 0.5), palm=(-dx, 0.4, 0))
+        if stay is ana:      # her hand on his elbow, her own elbow out, so the arm stays clear of her breastplate
+            stay.reach(ss, bone(gone, "lowerarm_l", (-0.075, -0.05, -0.02)), cup, pole=(-1.0, 0.0, -0.35), fingers=(1, 0.1, 0.35), palm=(0.2, 1, 0.1))
+        else:
+            stay.reach(ss, bone(gone, "spine_03", (dx * 0.17, -0.08, -0.03)), cup, fingers=(-dx, 0.2, 0.5), palm=(-dx, 0.4, 0))
         stay.open_hand(ss, 0.6 * cup)
         talk(stay, t, s_s, 1.0)
         talk(gone, t, s_g, 1.0)
