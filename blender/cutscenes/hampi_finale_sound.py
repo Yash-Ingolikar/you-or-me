@@ -76,7 +76,7 @@ def sounds(put, bed, META, END):
         put("card/card_1", s["rest"] + 0.3, 0.35, 0.8)
         put("lantern/lantern_3", s["rest"] + 1.4, 0.35, 0.8)
         cups = s["two_cups"]
-        bed("amb_wind/amb_wind", [(0, 0), (s["rest"], 0), (s["rest"] + 1, 0.10), (cups - 0.1, 0.10), (cups, 0.16), (END - 1, 0.16), (END, 0)])
+        bed("amb_wind/amb_wind", [(0, 0), (s["rest"], 0), (s["rest"] + 1, 0.17), (cups - 0.1, 0.17), (cups, 0.18), (END - 1, 0.16), (END, 0)])
         motes(s["bench"] + 2.5, 0.45)
         motes(s["smile"] + 4.9, 0.5)
         put("heal/heal_3", s["smile"] + 5.2, 0.35, 0.7)
