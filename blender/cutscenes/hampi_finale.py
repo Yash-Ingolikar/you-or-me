@@ -181,6 +181,10 @@ def dress_ana(a):
     F.round_off(top, 0, thick=0.004)
     F.round_off(F.find(a, "Ana_Plate")[0], 0, thick=0.010, calm=20)
     belt(a, F.find(a, "Ana_Plate") + [top], 0.79)
+    nrm = [v.normal.copy() for v in top.data.vertices]    # the cloth stays under the breastplate when she bends
+    for v, n in zip(top.data.vertices, nrm):
+        z = v.co.z
+        v.co -= n * 0.016 * smooth(0.83, 0.88, z) * (1 - smooth(1.20, 1.26, z)) * (1 - smooth(0.12, 0.16, abs(v.co.x)))
     scarf(a)
     a.face = F.Face(a, (0.36, 0.17, 0.09))
 
