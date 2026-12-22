@@ -67,6 +67,21 @@ func set_muted(on: bool) -> void:
 	AudioServer.set_bus_mute(bus, on)
 
 
+## Build 19: pause holds the music where it is; resume carries on from the same spot.
+var held := false
+func set_paused(on: bool) -> void:
+	if on == held:
+		return
+	held = on
+	for k in players.size():
+		if tweens[k] != null and tweens[k].is_valid():
+			if on:
+				tweens[k].pause()
+			else:
+				tweens[k].play()
+		players[k].stream_paused = on
+
+
 func now_playing() -> String:
 	var p := players[cur]
 	return p.stream.resource_path.get_file().get_basename() if p.playing and p.stream else ""

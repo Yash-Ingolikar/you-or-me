@@ -32,11 +32,13 @@ const MUMBAI_LIGHTS := [
 	[Vector3(0.0, 5.0, -29.0), Color(1.0, 0.3, 0.7), 2.4, 15.0],      # station neon
 	[Vector3(18.0, 6.0, -48.0), Color(0.5, 0.85, 1.0), 3.0, 16.0],    # IT tower lobby
 	[Vector3(0.0, 9.0, -6.0), Color(0.55, 0.6, 1.0), 1.2, 18.0],      # city glow over the forecourt
+	[Vector3(-21.0, 3.2, -19.5), Color(1.0, 0.86, 0.66), 2.4, 10.0],  # build 19: the film shoot's lamps on the set
 ]
 ## Manali: the dhaba's warm lamps and the cave's cold glow. Hampi: torchlight at the fort gate and the pavilions.
 const LEVEL_LIGHTS := [[], MUMBAI_LIGHTS,
 	[[Vector3(21.0, 3.0, -24.0), Color(1.0, 0.62, 0.3), 2.0, 12.0], [Vector3(0.0, 3.0, -36.0), Color(0.4, 0.7, 1.0), 1.8, 12.0],
-	[Vector3(-18.0, 3.0, 12.0), Color(1.0, 0.65, 0.35), 1.3, 10.0]],
+	[Vector3(-18.0, 3.0, 12.0), Color(1.0, 0.65, 0.35), 1.3, 10.0],
+	[Vector3(-15.5, 1.6, 2.5), Color(1.0, 0.5, 0.18), 2.8, 11.0]],  # build 19: the trek camp's bonfire
 	[[Vector3(0.0, 4.0, -36.0), Color(1.0, 0.55, 0.25), 2.4, 15.0], [Vector3(17.0, 3.0, -26.0), Color(1.0, 0.6, 0.3), 1.6, 10.0],
 	[Vector3(-17.0, 3.0, -26.0), Color(1.0, 0.6, 0.3), 1.6, 10.0]]]
 const ARENAS := ["res://assets/places/cubbon.glb", "res://assets/places/mumbai.glb", "res://assets/places/manali.glb",
@@ -143,6 +145,37 @@ const CAMP_TALK := [
 	["Ash: His old boss was a monster even before the curse.", "Ana: The lab notes talk about a mountain. Manali.",
 		"Ash: Pack the warm jackets. I'll carry the chai."],
 	["Ana: He ran through a portal... to Hampi.", "Ash: Where the curse began.", "Ana: Whatever happens there... it's you and me."]]
+## Build 19: the bosses' lines become a conversation: Ash or Ana answers some of them back.
+const REPLIES := {
+	"What is the status, team?": "Ash: Status: we're kicking your zombies.",
+	"Leave not approved.": "Ana: We're not asking for leave. We're leaving.",
+	"No promotion this year.": "Ash: We don't work for you!",
+	"No salary hike.": "Ana: Nobody's paying us for this anyway.",
+	"Let's take this offline.": "Ash: Happily. Let's unplug you.",
+	"Per my last email...": "Ana: We never read your emails.",
+	"Can we close this by EOD?": "Ash: We'll close YOU by EOD.",
+	"Why are you not on the call?": "Ana: We're on a date, actually.",
+	"Meeting invite sent. Attendance is mandatory!": "Ash: Declined.",
+	"Mandatory weekend work for everyone!": "Ana: Not this weekend, sir.",
+	"The deadline is TODAY!": "Ash: Then you'd better run!",
+	"Time for your performance review!": "Ana: Ash, watch the floor!",
+	"You can't save them all.": "Ana: We'll save each other, then.",
+	"The system made me. I'm only returning the favour.": "Ash: Hurting people isn't a favour.",
+	"Run, little heroes.": "Ash: We're done running.",
+	"She would have lived, if they had listened.": "Ana: Who? Who are you talking about?",
+	"Every puppet was someone who trusted them.": "Ana: Then we'll set them free.",
+	"Blizzard, rise!": "Ash: Stay close to me, Ana!",
+	"Enough games!": "Ana: He's angry. That means it's working.",
+	"This isn't over. Hampi is where it began... and where it ends.": "Ash: Then we'll see you in Hampi.",
+	"The curse was always waiting here.": "Ana: So were we.",
+	"Look at me. This is what they made.": "Ana: You still chose what to do with it.",
+	"I only wanted her back.": "Ana: ...we know. We're sorry.",
+	"One of you will stay. That is the price.": "Ash: Nobody is paying your price.",
+	"Rise, my order!": "Ana: More bells. Ash, the monks!",
+	"I am the stone now!": "Ash: Stone cracks.",
+	"Kneel!": "Ash: Never.",
+}
+const TALK_NAMES := {Combat.MANAGER: "The IT manager", Combat.SUIT: "The masked man", Combat.GIANT: "The masked man"}
 const CLEAR_LINES := ["Cubbon Park is safe... for now", "Mumbai can breathe again... for now", "The peak is quiet. He is gone, south, to Hampi",
 	"Hampi is quiet"]
 const BOSS_HINTS := {3: "The gardener brute! Watch for his slam and his charge",
@@ -154,7 +187,7 @@ const BOSS_HINTS := {3: "The gardener brute! Watch for his slam and his charge",
 const SUMMON_LINES := {3: "The gardener whistles... his dogs come running!", 13: "The alpha howls... the wolves answer!",
 	14: "He calls the ice wraiths down from the peak!", 19: "The colossus stamps: the guardians wake up!",
 	20: "The Hollow Bell rings... his monks pour in!"}
-const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Touch each hero to make them your puppets",
+const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Defeat both heroes and make them your puppets",
 	"kill": "Bring both heroes down"}
 const ENDINGS := {
 	"good_ash": ["He stayed", "Ash gave his life so Ana could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAna walks home alone, under a sky with one new star."],
@@ -190,6 +223,11 @@ var cell_views: Array = []   # his spreadsheet storm: {node, mat, pos, half, t, 
 var bubble: Label3D          # the IT manager's speech bubble
 var bubble_t := 0.0
 var bubble_id := -1
+var fight_talk: Array = []    # build 19: [{who 0 Ash / 1 Ana / 2 the boss, id, text}], one bubble at a time
+var fight_talk_t := 0.0
+var talk_showing := false
+var another_t := 0.0           # test hook --another
+var another_sent := false
 var told_block := false
 var dying: Array = []
 var shot_views := {}          # id -> {node, dir, left, speed}
@@ -290,6 +328,7 @@ var cam_last := Vector3.ZERO
 var cam_d := CAM_DIST
 var intro_t := 0.0
 var petals: CPUParticles3D = null
+var sand: Array = []          # build 19: the blowing sand in Hampi (streaks, dust clouds)
 var hold_on := false
 var curse := -1.0
 var auto_replay_t := 0.0
@@ -345,12 +384,15 @@ func _ready() -> void:
 	net = Net.new()
 	net.name = "Net"
 	add_child(net)
-	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; net.host(); hud.lock_room(true))
+	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; _update_slots(); net.host(); hud.lock_room(true))
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
 	hud.choose_pressed.connect(_choose)
 	hud.resume_pressed.connect(func(): _pause(false))
 	hud.menu_pressed.connect(_main_menu)
+	hud.another_ending.connect(func(): _send_act("replay"))  # build 19: from the credits back to the final choice
+	hud.cut_finished.connect(_cut_skip)  # build 20: the video ended on this PC
+	hud.ending_menu.connect(_main_menu)
 	hud.quit_pressed.connect(func(): get_tree().quit())
 	hud.room_pressed.connect(func(): hud.show_room(true); hud.show_pause(false, ""))
 	hud.room_closed.connect(func(): hud.show_room(false); if paused: hud.show_pause(true, _pause_note()))
@@ -413,7 +455,7 @@ func _ready() -> void:
 		_pause(true)
 	if "--room" in OS.get_cmdline_user_args():  # test hook: open the room screen
 		hud.show_room(true)
-	_say("Stage 1: %s" % combat.stages[0].name, 3.0)
+	_announce("%s  ·  Stage 1 of %d" % [Combat.LEVELS[arena_level].name, combat.stages.size()], combat.stages[0].name, 3.0)
 	_story_intro(arena_level)
 
 
@@ -422,12 +464,13 @@ func _start_from_title(l: int) -> void:
 	if is_client():
 		return
 	host_hero = hud.hero_pick  # build 18: solo as Ash or Ana (the game plays the other)
+	_update_slots()  # build 20 fix: Ana's bar showed Ash's weapons until the wheel was turned
 	_leave_title()
 	if l != arena_level:
 		_go_level(l)
 	combat.reset()
-	_say("%s  ·  Stage 1: %s" % [Combat.LEVELS[l].name, _stages()[0].name], 3.0)
-	_story_intro(l)
+	_announce("%s  ·  Stage 1 of %d" % [Combat.LEVELS[l].name, _stages().size()], _stages()[0].name, 3.0)
+	_story_intro(l, l == 0)  # build 20: a new story opens with the Cubbon morning film
 
 
 func _leave_title() -> void:
@@ -491,7 +534,12 @@ func _on_partner() -> void:
 			elif arg.begins_with("--dev="):
 				_apply_act(me(), "dev_" + arg.trim_prefix("--dev="), Vector2.ZERO)
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
-	_story_intro(arena_level)
+	if not is_client():  # build 20: the host says whether this start gets the opening film, on both PCs
+		var fresh := from_title and arena_level == 0 and combat.state == "fight" and combat.stage == 0
+		for arg in OS.get_cmdline_user_args():
+			if arg == "--camp" or arg.begins_with("--stage=") or arg.begins_with("--dev="):
+				fresh = false
+		_open_story.rpc(arena_level, fresh)
 	_update_slots()
 
 
@@ -586,8 +634,8 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 		"replay":  # from the campfire on to the next level (the last one so far plays again)
 			if combat.state == "campfire" and combat.lanterns >= Combat.LANTERNS:
 				_go_level(mini(combat.level + 1, Combat.LEVELS.size() - 1))
-			elif combat.state == "ending":  # play the final stage again, for another ending
-				combat.dev("stage3")
+			elif combat.state == "ending":  # build 19: straight back to the final choice, for another ending
+				combat.dev("rechoice")
 		_: combat.act(i, kind, dir)
 
 
@@ -614,6 +662,12 @@ func _process(delta: float) -> void:
 	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
+	var hold := _frozen() and not title_on
+	if hold != music.held:  # build 19: pause stops the music and the ambience too
+		music.set_paused(hold)
+		sfx.set_paused(hold)
+	if cut_on:
+		_cut_frame(delta)
 	if not is_client():
 		if not title_on and not _frozen():
 			sim_acc += delta
@@ -641,6 +695,7 @@ func _process(delta: float) -> void:
 				_snap.rpc(snap)
 	_draw_stage(delta)
 	_petals_frame()
+	_sand_frame()
 	_draw_aim()
 	_draw_fx(delta)
 	_draw_story(delta)
@@ -1048,6 +1103,8 @@ func _draw_stage(delta: float) -> void:
 	if snap[0] == "villain" and not vsn.is_empty():  # you are him now: his bar is your health
 		boss_frac = float(vsn[3])
 		hud.boss_title = "YOU ARE KYLIAN"
+	if snap[0] == "ending":  # build 19: the story is over; no boss bar over the credits
+		boss_frac = -1.0
 	hud.set_boss(boss_frac, delta)
 	for id in enemy_views.keys():
 		if not seen.has(id):
@@ -1230,6 +1287,12 @@ func _sound(ev: Array) -> void:
 		"pinned": sfx.play("crumble")
 		"unpinned", "thaw": sfx.play("ice", null, 0.8)
 		"ending": sfx.play("villain_die" if str(ev[1]).begins_with("good") or ev[1] == "villain_lost" else "villain")
+		# build 20: moves that had no sound
+		"vslam": sfx.play("boom", Vector3(ev[1], 0.5, ev[2]), 0.8)
+		"vcharge": sfx.play("roar", null, 0.9)
+		"vpuppets": sfx.play("villain", null, 0.8)
+		"vskin": sfx.play("clang", null, 0.7)
+		"looted": sfx.play("power", heroes[ev[1]].position, 1.2)
 
 
 func _fx(ev: Array) -> void:
@@ -1302,10 +1365,13 @@ func _fx(ev: Array) -> void:
 				_puff(Vector3(snap[33][1], 0.8, snap[33][2]), Color(0.6, 1.6, 1.0), 40, 0.8)
 		"pinned":
 			var pi: int = ev[1]
-			hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
-				NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
-			_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
-			shake = maxf(shake, 0.35)
+			var card := func() -> void:
+				hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
+					NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
+				_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
+				shake = maxf(shake, 0.35)
+			if not _play_cut(CUT_TRAP % ("ana" if pi == Combat.ANA else "ash"), card):
+				card.call()  # no video in this build: the story card alone
 		"unpinned":
 			hud.show_story("Together again", "The ice cracks, and %s is free." % NAMES[ev[1]], 4.0)
 			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(0.8, 0.95, 1.2), 40, 0.7)
@@ -1324,8 +1390,10 @@ func _fx(ev: Array) -> void:
 				else:
 					hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
 				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0))
-		"mismatch":
-			pass  # the reveal says it; the villain card follows
+		"mismatch":  # build 20: the reveal says it, then both choose again
+			hud.mark_pick(-1)
+			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+				_announce("Different answers", "Choose again, together", 3.0, "warn"))
 		"villain":
 			var g: String = str(ev[1])
 			var how := "WASD walks him. Left click hurls a boulder, right click slams the ground. R stone charge, F puppet call, B stone skin."
@@ -1472,10 +1540,8 @@ func _fx(ev: Array) -> void:
 			_puff(Vector3(ev[1], 0.3, ev[2]), Color(0.5, 0.5, 0.55), 18, 0.6)
 			_puff(Vector3(ev[1], 0.4, ev[2]), Color(0.7, 1.6, 2.4), 12, 0.4)
 			shake = maxf(shake, 0.15)
-		"line":  # the IT manager talks
-			bubble.text = str(ev[2])
-			bubble_t = 2.8
-			bubble_id = ev[1]
+		"line":  # build 19: a boss talks in a speech bubble, and Ash or Ana answers back
+			_boss_line(int(ev[1]), str(ev[2]))
 		"block":  # straight into a riot shield
 			var bv2: Dictionary = enemy_views.get(ev[1], {})
 			if not bv2.is_empty():
@@ -1568,18 +1634,7 @@ func _fx(ev: Array) -> void:
 				"avalanche", "star", "barrage":  # where it will come down
 					_zone(3.0, at, r, 0.9, Color(1.0, 0.85, 0.6, 0.8), Color.WHITE, false)
 				"icewall":  # a wall of ice across the aim (it melts with a "thaw")
-					var wn := MeshInstance3D.new()
-					var wb := BoxMesh.new()
-					wb.size = Vector3(float(ev[5]) * 2.0, 1.6, 0.9)
-					wn.mesh = wb
-					var im := StandardMaterial3D.new()
-					im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-					im.albedo_color = Color(0.7, 0.9, 1.0, 0.55)
-					im.emission_enabled = true
-					im.emission = Color(0.4, 0.7, 1.0)
-					im.emission_energy_multiplier = 0.6
-					im.roughness = 0.1
-					wn.material_override = im
+					var wn := _ice_cluster(Vector3(float(ev[5]) * 2.0, 1.6, 0.9), 0.55)
 					add_child(wn)
 					wn.position = at + Vector3(0, 0.8, 0)
 					wn.rotation.y = -float(ev[6])
@@ -1640,26 +1695,26 @@ func _fx(ev: Array) -> void:
 			_say("Ash is back on his feet.  No revive left: don't fall again!", 3.0)
 		"gameover":
 			shake = 0.35
-			_say("GAME OVER  ·  Ash fell with no revive left.  Back to the start of %s" % Combat.LEVELS[arena_level].name, 6.0)
+			_announce("Game over", "Ash fell with no revive left.  Back to the start of %s" % Combat.LEVELS[arena_level].name, 6.0, "warn")
 		"campfire":
 			_enter_camp()
 			saved = Save.reach(arena_level + 1)  # this level is cleared: the next one opens on the title screen
-			_say("Campfire.  You are both healed", 3.0)
+			_announce("Campfire", "You are both healed", 3.0, "good")
 			if arena_level < CAMP_TALK.size():  # build 18: the talk plays as speech bubbles over the two of them
 				camp_talk = CAMP_TALK[arena_level].duplicate()
-				camp_talk_t = -1.6
+				camp_talk_t = -3.4  # build 19: after the "Campfire" ribbon has gone
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
 		"level":
 			_exit_camp()
 			_ensure_arena(int(ev[1]))
-			_say("Level %d: %s" % [int(ev[1]) + 1, ev[2]], 3.5)
-			_story_intro(int(ev[1]))
+			_announce("Level %d" % (int(ev[1]) + 1), String(ev[2]), 3.5)
+			_story_intro(int(ev[1]), true)  # build 20: the journey film (train to Mumbai...) when there is one
 		"bolt":
 			if enemy_views.has(ev[1]):
 				_puff(enemy_views[ev[1]].node.position + Vector3(0, 1.5, 0), Color(0.4, 1.6, 2.0), 6, 0.25)
 		"constellation":
-			_say("A new constellation:  %s" % camp_shape.name, 5.0)
+			_announce("A new constellation", camp_shape.name, 5.0, "good")
 		"pickup":
 			_say("+1 potion", 1.0)
 		"drink":
@@ -1667,14 +1722,14 @@ func _fx(ev: Array) -> void:
 				_puff(h.position + Vector3(0, 1.0, 0), Color(1, 0.4, 0.6), 14, 0.5)
 				_number(h.position + Vector3(0, 2.1, 0), int(Combat.POTION_HEAL), Color(0.45, 1.0, 0.55))
 		"wave":
-			_say("Wave %d of %d" % [ev[1], ev[2]], 2.0)
+			_announce("", "Wave %d of %d" % [ev[1], ev[2]], 2.0)
 		"stage_clear":
 			advancing = true
-			_say("Stage clear!  Next: %s" % ev[2], 4.5)
+			_announce("Stage clear", "Next: %s" % ev[2], 4.5, "good")
 		"clear":
-			_say(CLEAR_LINES[mini(arena_level, CLEAR_LINES.size() - 1)], 4.0)
+			_announce("Level clear", CLEAR_LINES[mini(arena_level, CLEAR_LINES.size() - 1)], 4.0, "good")
 		"failed":
-			_say("Ana fell. Restarting the stage...", 3.5)
+			_announce("Ana fell", "Restarting the stage...", 3.5, "warn")
 		"reset":
 			_exit_camp()
 			bond_hint = false
@@ -1688,7 +1743,7 @@ func _fx(ev: Array) -> void:
 					heroes[other()].position = Vector3(spawns[other()].x, 0, spawns[other()].y)
 				anims[i].set_base("Idle")
 			advancing = false
-			_say("Stage %d of %d: %s" % [int(ev[1]) + 1, _stages().size(), ev[2]], 3.0)
+			_announce("%s  ·  Stage %d of %d" % [Combat.LEVELS[arena_level].name, int(ev[1]) + 1, _stages().size()], String(ev[2]), 3.0)
 
 
 ## Where a lobbed stone is at time t (0..1) of its flight: out of the hand, up, and down on the target.
@@ -2039,6 +2094,52 @@ func _petals_frame() -> void:
 		petals.global_position = cam_focus + Vector3(0, 7.0, 0)
 
 
+## Build 19: Hampi's wind: low streaks of sand blowing east over the ground, and slow dust clouds.
+func _sand_frame() -> void:
+	var hampi := arena_level == 3 and not camp_on and quality != "potato"
+	var storm: bool = hampi and snap.size() > 13 and (int(snap[13]) == 2 or snap[0] in ["choice", "villain", "ending"])
+	if sand.is_empty():
+		if not hampi:
+			return
+		for k in 2:
+			var p := CPUParticles3D.new()
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+			m.vertex_color_use_as_albedo = true
+			m.albedo_texture = _soft_dot()
+			var q := QuadMesh.new()
+			q.size = Vector2(1.3, 0.045) if k == 0 else Vector2(4.5, 2.2)
+			q.material = m
+			p.mesh = q
+			p.amount = 140 if k == 0 else 26
+			p.lifetime = 2.6 if k == 0 else 9.0
+			p.preprocess = p.lifetime
+			p.local_coords = false
+			p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+			p.emission_box_extents = Vector3(24, 0.5, 18) if k == 0 else Vector3(26, 0.6, 20)
+			p.direction = Vector3(1, 0.05, 0.12)
+			p.spread = 6.0 if k == 0 else 15.0
+			p.initial_velocity_min = 6.5 if k == 0 else 1.2
+			p.initial_velocity_max = 10.0 if k == 0 else 2.2
+			p.gravity = Vector3(0, -0.2, 0) if k == 0 else Vector3.ZERO
+			var ramp := Gradient.new()  # fade in and out over each grain's life
+			ramp.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+			ramp.offsets = PackedFloat32Array([0.0, 0.3, 1.0])
+			p.color_ramp = ramp
+			p.color = Color(0.86, 0.66, 0.44, 0.3) if k == 0 else Color(0.85, 0.66, 0.45, 0.14)
+			p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(p)
+			sand.append(p)
+	for k in sand.size():
+		var on: bool = hampi and not (storm and k == 1)  # the storm's rain lays the big dust; the streaks stay
+		sand[k].emitting = on
+		sand[k].visible = on
+		if on:
+			sand[k].global_position = cam_focus + Vector3(-6.0, 0.45 if k == 0 else 1.1, 0)
+
+
 ## Build 18: Kylian's aim. The thrower sees where the boulder lands (and his slam's reach); the walker
 ## sees the lane his charge will run down. Bright when the move is ready, faint while it recharges.
 func _draw_aim_villain() -> void:
@@ -2107,13 +2208,19 @@ func _draw_aim_hampi(w: String, hp: Vector2, dir: Vector2, im: ImmediateMesh, h:
 			for k in int(wd.fan):
 				var d2 := dir.rotated((k - (wd.fan - 1) / 2.0) * wd.spread)
 				var hit := _first_along(hp, d2, wd.range)
-				_ribbon(im, PackedVector3Array([Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6),
-					Vector3(hp.x + d2.x * hit[0], 0.07, hp.y + d2.y * hit[0])]), d2, 0.045, 0.9, Color(0.6, 0.9, 1.0))
+				var a := Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6)
+				var b := Vector3(hp.x + d2.x * hit[0], 0.07, hp.y + d2.y * hit[0])
+				# build 20: on white snow a pale line vanished: a dark ink edge under a deep ice-blue core, and a shard tip
+				_ribbon(im, PackedVector3Array([a, b]), d2, 0.1, 0.8, Color(0.04, 0.1, 0.26))
+				_ribbon(im, PackedVector3Array([a, b]), d2, 0.045, 1.0, Color(0.2, 0.68, 1.0))
+				var tip := Vector3(d2.x, 0, d2.y)
+				_ribbon(im, PackedVector3Array([b - tip * 0.45, b, b + tip * 0.35]), d2, 0.16, 1.0, Color(0.06, 0.2, 0.5))
+				_ribbon(im, PackedVector3Array([b - tip * 0.32, b, b + tip * 0.22]), d2, 0.08, 1.0, Color(0.55, 0.9, 1.0))
 				if not hit[1].is_empty() and n < aim_targets.size():
-					_target_ring(n, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(0.6, 0.9, 1.0, 0.9))
+					_target_ring(n, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(0.1, 0.42, 0.95, 1.0))
 					n += 1
-		"rocket":  # flies straight; bursts on the first enemy (or at the end), the ring shows the blast
-			var hit := _first_along(hp, dir, wd.range)
+		"rocket":  # flies straight as far as you aim (build 19); bursts on the first enemy or there; the ring shows the blast
+			var hit := _first_along(hp, dir, clampf(aim_vec.length(), 3.0, wd.range))
 			var end: Vector2 = hp + dir * float(hit[0])
 			_ribbon(im, PackedVector3Array([Vector3(hp.x + dir.x * 0.6, 0.07, hp.y + dir.y * 0.6), Vector3(end.x, 0.07, end.y)]), dir, 0.05, 0.8,
 				Color(1.0, 0.6, 0.25))
@@ -2175,12 +2282,8 @@ func _draw_fx(delta: float) -> void:
 		if cv.t <= 0.0:
 			cv.node.queue_free()
 			cell_views.erase(cv)
-	if bubble_t > 0.0:
-		bubble_t -= delta
-		var bv: Dictionary = enemy_views.get(bubble_id, {})
-		bubble.visible = bubble_t > 0.0 and not bv.is_empty()
-		if bubble.visible:
-			bubble.global_position = bv.node.position + Vector3(0, 0.3 + 1.9 * float(ENEMY_LOOK[bv.kind][0]), 0)
+	if not camp_on:
+		_fight_talk(delta)
 	var healing: bool = snap.size() > 16 and bool(snap[16]) and snap[0] == "fight" and not camp_on
 	var ash: Vector3 = heroes[Combat.ASH].position
 	var ana: Vector3 = heroes[Combat.ANA].position
@@ -2560,6 +2663,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			weapon_i = (weapon_i + n - 1) % n
 			_update_slots()
 	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	if cut_on:  # build 20: a story cutscene is playing
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+			_cut_skip()
+		get_viewport().set_input_as_handled()
 		return
 	var st: String = String(snap[0]) if snap.size() else ""
 	if event.keycode >= KEY_1 and event.keycode <= KEY_6:
@@ -3113,11 +3221,14 @@ func _camp_frame(delta: float) -> void:
 		pick_sig = sig
 		hud.show_weapon_pick(all_next, taking, fresh, WEAPON_NAMES, me(), "Pack for %s   ·   %d / %d" % [Combat.LEVELS[next_l].name, taking.size(), SLOTS],
 			"Click a weapon (or press 1-%d) to take it or leave it by the fire" % all_next.size())
-	if lit >= Combat.LANTERNS:
-		hud.set_camp(true, "Enter: on to %s" % Combat.LEVELS[next_l].name)
+	hud.set_camp(true)
+	if lit >= Combat.LANTERNS:  # build 19: a card with a glowing Enter key, not a plain line
+		hud.set_camp_card(true, "Enter", "Press Enter for the next adventure", "On to %s" % Combat.LEVELS[next_l].name,
+			"First stop: %s" % Combat.LEVELS[next_l].stages[0].name)
 	else:
-		hud.set_camp(true, "Hold SPACE together to hold hands        %s %s     %s %s        Lanterns  %d / %d" % [
-			NAMES[0], "holding" if holding[0] else "...", NAMES[1], "holding" if holding[1] else "...", lit, Combat.LANTERNS])
+		hud.set_camp_card(true, "Space", "Hold hands under the stars", "%s %s   ·   %s %s" % [
+			NAMES[0], "is holding on" if holding[0] else "is waiting", NAMES[1], "is holding on" if holding[1] else "is waiting"],
+			"Hold Space together    ·    Lanterns  %d / %d" % [lit, Combat.LANTERNS])
 	_camp_camera(delta)
 
 
@@ -3143,6 +3254,51 @@ func _camp_camera(delta: float) -> void:
 
 
 ## The campfire talk, one line at a time, as a bubble over whoever says it.
+## Build 19: a boss line goes into the fight's little conversation queue, with Ash's or Ana's answer after it.
+func _boss_line(id: int, text: String) -> void:
+	if fight_talk.size() > 2:  # don't let the talk fall behind the fight
+		return
+	fight_talk.append({"who": 2, "id": id, "text": text})
+	var reply: String = REPLIES.get(text, "")
+	if reply != "":
+		var who := Combat.ASH if reply.begins_with("Ash") else Combat.ANA
+		fight_talk.append({"who": who, "id": -1, "text": reply.substr(reply.find(":") + 1).strip_edges()})
+
+
+func _fight_talk(delta: float) -> void:
+	if fight_talk.is_empty():
+		if talk_showing:
+			hud.hide_speech()
+			talk_showing = false
+		return
+	var line: Dictionary = fight_talk[0]
+	fight_talk_t += delta
+	var text: String = line.text
+	var dur := 2.0 + 0.05 * text.length()
+	var head := Vector3.ZERO
+	var name := ""
+	if line.who == 2:
+		var bv: Dictionary = enemy_views.get(line.id, {})
+		if not bv.is_empty():
+			head = bv.node.position + Vector3(0, 0.45 + 1.9 * float(ENEMY_LOOK[bv.kind][0]), 0)
+			name = TALK_NAMES.get(bv.kind, "")
+	elif not _down(line.who):
+		head = heroes[line.who].position + Vector3(0, 2.0, 0)
+	if fight_talk_t >= dur or head == Vector3.ZERO:
+		fight_talk.remove_at(0)
+		fight_talk_t = -0.3
+		hud.hide_speech()
+		return
+	if fight_talk_t < 0.0:
+		return
+	var a := clampf(minf(fight_talk_t / 0.2, (dur - fight_talk_t) / 0.3), 0.0, 1.0)
+	if cam.is_position_behind(head):
+		hud.hide_speech()
+		return
+	talk_showing = true
+	hud.speech(line.who, text, cam.unproject_position(head), a, name)
+
+
 func _camp_talk(delta: float) -> void:
 	if camp_talk.is_empty():
 		hud.hide_speech()
@@ -3245,6 +3401,9 @@ func _load_arena(l: int) -> Dictionary:
 	arena = load(ARENAS[l]).instantiate()
 	Instancing.merge(arena)
 	add_child(arena)
+	if l == 2:  # build 20: Manali's frozen puddles get the real ice look
+		for m in arena.find_children("Ice_*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).material_override = _ice_mat(0.86, 0.0)
 	var out := {"gates": [], "colliders": {}, "play": 30.0}
 	for n in arena.find_children("*", "Node3D", true, false):
 		if not n.has_meta("extras"):
@@ -3348,6 +3507,7 @@ func _dress(l: int) -> void:
 		_make_hero(i, OUTFITS[l][i], old.position, old.rotation.y)
 		old.queue_free()
 	spirit_set = -2  # see-through spirits get set again on the new models
+	_set_ghost(-1)
 
 
 func _make_meshes() -> void:
@@ -3502,8 +3662,13 @@ func _update_slots() -> void:
 	hud.set_slots(_weapons(me()), weapon_i, WEAPON_NAMES, me(), arena_level)
 
 
-func _say(text: String, t: float) -> void:
-	hud.say(text, t)
+func _say(text: String, t: float, kind := "") -> void:
+	hud.say(text, t, kind)
+
+
+## Build 19: a big moment gets the ribbon (stage, wave, clear, game over) instead of a plain line.
+func _announce(kicker: String, title: String, t: float, kind := "") -> void:
+	hud.announce(kicker, title, t, kind)
 
 
 # ---------------------------------------------------------------- story, puzzles, the final choice (build 16)
@@ -3524,18 +3689,7 @@ func _prefill(l: int) -> void:
 
 
 func _build_story_props() -> void:
-	ice_block = MeshInstance3D.new()
-	var ib := BoxMesh.new()
-	ib.size = Vector3(1.3, 1.9, 1.3)
-	ice_block.mesh = ib
-	var im := StandardMaterial3D.new()
-	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	im.albedo_color = Color(0.72, 0.9, 1.0, 0.45)
-	im.emission_enabled = true
-	im.emission = Color(0.35, 0.65, 1.0)
-	im.emission_energy_multiplier = 0.5
-	im.roughness = 0.05
-	ice_block.material_override = im
+	ice_block = _ice_cluster(Vector3(1.3, 1.9, 1.3), 0.42)  # build 20: a crystal of real-looking ice
 	ice_block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ice_block.visible = false
 	add_child(ice_block)
@@ -3563,10 +3717,20 @@ func _build_story_props() -> void:
 
 
 ## A story card when a level starts: where you are, and how you got here.
-func _story_intro(l: int) -> void:
-	if hud != null and l < STORY_INTRO.size():
-		hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
-		intro_t = INTRO_SHOT  # build 18: open wide and low over the place (its landmarks), then settle in
+func _story_intro(l: int, film := false) -> void:
+	var card := func() -> void:
+		if hud != null and l < STORY_INTRO.size():
+			hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
+			intro_t = INTRO_SHOT  # build 18: open wide and low over the place (its landmarks), then settle in
+	if film and CUT_LEVEL.has(l) and _play_cut(CUT_LEVEL[l], card):
+		return  # build 20: the film first, then the level's card
+	card.call()
+
+
+## Build 20: the host starts the level's story on both PCs together (the opening film on a new game).
+@rpc("authority", "reliable", "call_local")
+func _open_story(l: int, film: bool) -> void:
+	_story_intro(l, film)
 
 
 func _hint(key: String, text: String, t: float) -> void:
@@ -3753,7 +3917,7 @@ func _vmove(dx: float, dz: float) -> void:
 # ---------------------------------------------------------------- build 17: pause, main menu
 
 func _frozen() -> bool:
-	return paused or (hud.room.visible and not net.online)
+	return paused or cut_on or (hud.room.visible and not net.online)
 
 
 func _pause_note() -> String:
@@ -3953,6 +4117,11 @@ func _draw_story(delta: float) -> void:
 		vrole = ""
 		hud.clear_villain_slots()
 		_update_slots()
+	if st == "ending" and autoplay and "--another" in OS.get_cmdline_user_args() and not another_sent:
+		another_t += delta  # test hook: "Play another ending" a few seconds into the credits
+		if another_t > 4.0:
+			another_sent = true
+			hud.another_ending.emit()
 	if st == "choice" and autoplay and not locked:
 		auto_pick_t += delta
 		if auto_pick_t > 2.0:
@@ -3965,18 +4134,14 @@ func _draw_story(delta: float) -> void:
 		hud.show_goal("")
 	var ek := String(snap[36])
 	if st == "ending" and ek != ending_shown and ENDINGS.has(ek):
-		ending_shown = ek
-		hud.show_ending(ENDINGS[ek][0], ENDINGS[ek][1] + ENDING_FOOT)
+		ending_shown = ek  # build 19: the ending's words over the darkening scene, then the credits roll
+		hud.show_credits(ENDINGS[ek][0], ENDINGS[ek][1] + "\n\nThe other answers lead to other endings.", Save.see_ending(ek))
+		fight_talk.clear()
 	elif st != "ending" and ending_shown != "":
 		ending_shown = ""
-		hud.show_ending("", "")
-	# the sacrificed hero: a see-through spirit
-	var sp := _spirit()
-	if sp != spirit_set:
-		for i in 2:
-			for m in heroes[i].find_children("*", "GeometryInstance3D", true, false):
-				(m as GeometryInstance3D).transparency = 0.6 if i == sp else 0.0
-		spirit_set = sp
+		hud.hide_credits()
+	# the sacrificed hero (build 20): the body falls where they stood; they walk on as a glowing spirit
+	_ghost_frame(delta, _spirit())
 	var sh: Array = snap[39] if snap[39] is Array else [0.0, 0.0]
 	for i in 2:
 		shields[i].visible = float(sh[i]) > 0.0 and not camp_on
@@ -3988,13 +4153,12 @@ func _draw_story(delta: float) -> void:
 	if camp_on:
 		amb.append("amb_fire")
 	elif not title_on:
-		if arena_level == 1:
-			amb.append("amb_crowd")
-		elif arena_level == 2:
+		if arena_level == 2:  # build 20: no crowd noise under Mumbai's fights (Yash)
 			amb.append("amb_wind")
 		if weather_kind == "rain":
 			amb.append("amb_rain")
-	sfx.ambience(amb)
+	if not music.held:  # paused: the loops hold where they are
+		sfx.ambience(amb)
 
 
 ## Manali: snow all the time. Hampi: rain and lightning in the last stage and the finale.
@@ -4020,7 +4184,7 @@ func _weather(delta: float, st: String) -> void:
 		if bolt_t <= 0.0:
 			bolt_t = randf_range(5.0, 11.0)
 			flash_t = 0.3
-			get_tree().create_timer(randf_range(0.3, 1.2)).timeout.connect(func(): sfx.play("boom", null, 0.42, 2.0))
+			get_tree().create_timer(randf_range(0.3, 1.2)).timeout.connect(func(): sfx.play("thunder", null, randf_range(0.85, 1.05)))
 	lightning.light_energy = 0.0 if flash_t <= 0.0 else (3.5 if fmod(flash_t, 0.12) > 0.05 else 1.2) * flash_t / 0.3
 
 
@@ -4256,6 +4420,25 @@ func _shoot(path: String) -> void:
 		while not enemy_views.values().any(func(v): return Combat.KINDS[v.kind].get("boss", false)):
 			await get_tree().process_frame
 	await get_tree().create_timer(wait).timeout
+	for arg in args:  # build 20: --shot-cut=N waits for N seconds into a cutscene
+		if arg.begins_with("--shot-cut="):
+			while not (cut_on and cut_t >= float(arg.trim_prefix("--shot-cut="))):
+				await get_tree().process_frame
+	for arg in args:  # build 19: --shot-credits=N waits for N seconds into the credits; --shot-talk for a boss bubble
+		if arg.begins_with("--shot-credits="):
+			while hud.credits_t < float(arg.trim_prefix("--shot-credits=")):
+				await get_tree().process_frame
+	for arg in args:  # build 19: --shot-at=x,z puts both heroes there for a picture of that corner
+		if arg.begins_with("--shot-at="):
+			var xz := arg.trim_prefix("--shot-at=").split(",")
+			for i in 2:
+				heroes[i].position = Vector3(float(xz[0]) + i * 1.4, 0, float(xz[1]))
+				combat.set_hero_pos(i, _flat(heroes[i].position))
+			cam_focus = heroes[0].position
+			await get_tree().create_timer(2.0).timeout
+	if "--shot-talk" in args:
+		while not (talk_showing and not fight_talk.is_empty() and fight_talk_t > 0.4):
+			await get_tree().process_frame
 	if "--shot-tips" in args:
 		hud.toggle_tips()
 	if "--shot-dev" in args:  # the dev panel open and the camera turned, for a picture
@@ -4350,3 +4533,190 @@ func _shoot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- build 20: story cutscenes (videos made in Blender)
+
+## The cave trap, from the cutscene thread: one video for each hero who can be caught.
+const CUT_TRAP := "res://assets/cutscenes/manali_trap_%s.ogv"
+## Films from the cutscene thread that start a level: the opening walk (a new game) and the train to Mumbai.
+## A missing file means the level's story card shows instead, so they start playing once the files exist.
+const CUT_LEVEL := {0: "res://assets/cutscenes/cubbon_morning.ogv", 1: "res://assets/cutscenes/train_to_mumbai.ogv"}
+const CUT_SPARE := 8.0  # seconds past the video's end before the fight goes on anyway
+
+var cut_on := false             # a cutscene is playing: the fight, the music and both heroes wait
+var cut_t := 0.0
+var cut_len := 60.0
+var cut_done: Array = [false, false]  # who has watched to the end or skipped; it goes on when both have
+var cut_after := Callable()     # what to show when it ends (the story card)
+
+
+## Plays a video full screen on this PC. False when this build has no such video (then the caller
+## shows its story card instead). Both PCs get the same event, so both start it together.
+func _play_cut(path: String, after: Callable) -> bool:
+	if "--no-cuts" in OS.get_cmdline_user_args() or not ResourceLoader.exists(path):
+		return false
+	var stream := load(path) as VideoStream
+	if stream == null:
+		return false
+	cut_on = true
+	cut_t = 0.0
+	cut_done = [false, false]
+	cut_after = after
+	hud.show_cutscene(stream)
+	cut_len = hud.cut_video.get_stream_length()
+	if cut_len <= 0.0:
+		cut_len = 60.0
+	for k in ["heal_off", "guard_off", "revive_off"]:  # let go of held abilities, as the pause does
+		_send_act(k)
+	heal_on = false
+	guard_on = false
+	revive_on = false
+	print("cutscene: ", path.get_file(), " ", snappedf(cut_len, 0.1), " s")
+	return true
+
+
+func _cut_frame(delta: float) -> void:
+	cut_t += delta
+	if autoplay and cut_t > 3.0 and not cut_done[me()] and not _shot_waits_cut():
+		_cut_skip()  # tests don't sit through the film
+	if cut_t > cut_len + CUT_SPARE or (cut_done[me()] and not net.online):
+		_cut_end()  # the partner left, or never answered
+
+
+func _shot_waits_cut() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shot-cut="):
+			return true
+	return false
+
+
+## This player has seen enough (the video ended, or Enter / Space / Esc).
+func _cut_skip() -> void:
+	if not cut_on or cut_done[me()]:
+		return
+	if net.online:
+		_cut_mark.rpc(me())
+	else:
+		_cut_mark(me())
+
+
+@rpc("any_peer", "reliable", "call_local")
+func _cut_mark(who: int) -> void:
+	if not cut_on:
+		return
+	cut_done[clampi(who, 0, 1)] = true
+	if not net.online or (cut_done[0] and cut_done[1]):
+		_cut_end()
+	elif who == me():
+		hud.set_cut_note("Waiting for %s to finish watching" % NAMES[other()])
+	else:
+		hud.set_cut_note("%s is ready to go on" % NAMES[who])
+
+
+func _cut_end() -> void:
+	if not cut_on:
+		return
+	cut_on = false
+	hud.hide_cutscene()
+	if cut_after.is_valid():
+		cut_after.call()
+	cut_after = Callable()
+
+
+# ---------------------------------------------------------------- build 20: the one who stays
+
+var ghost_of := -1        # which hero walks as a spirit now (their body lies where they fell)
+var spirit_age := 0.0
+var ghost_body: Node3D = null
+var ghost_body_anim: HeroAnim = null
+var ghost_light: OmniLight3D = null
+var ghost_mat: ShaderMaterial = null
+
+
+func _ghost_frame(delta: float, sp: int) -> void:
+	spirit_age = spirit_age + delta if sp >= 0 else 0.0
+	var want := sp if sp >= 0 and spirit_age > Combat.REVEAL_TIME - 0.2 else -1  # after both answers were shown
+	if want != ghost_of:
+		_set_ghost(want)
+	if ghost_body_anim != null:
+		ghost_body_anim.process(delta)
+	if ghost_of >= 0:  # the spirit floats a little above the ground
+		for c in heroes[ghost_of].get_children():
+			if c is Node3D:
+				(c as Node3D).position.y = 0.22 + 0.07 * sin(spirit_age * 2.2)
+
+
+func _set_ghost(i: int) -> void:
+	if ghost_of >= 0 and ghost_of < heroes.size() and is_instance_valid(heroes[ghost_of]):
+		for m in heroes[ghost_of].find_children("*", "GeometryInstance3D", true, false):
+			(m as GeometryInstance3D).material_override = null
+		for c in heroes[ghost_of].get_children():
+			if c is Node3D and c != ghost_light:
+				(c as Node3D).position.y = 0.0
+	if is_instance_valid(ghost_body):
+		ghost_body.queue_free()
+	if is_instance_valid(ghost_light):
+		ghost_light.queue_free()
+	ghost_body = null
+	ghost_body_anim = null
+	ghost_light = null
+	ghost_of = i
+	if i < 0:
+		return
+	var h: Node3D = heroes[i]
+	ghost_body = load(OUTFITS[maxi(worn, 0)][i]).instantiate()  # the body: the same hero, fallen
+	add_child(ghost_body)
+	ghost_body.position = h.position
+	ghost_body.rotation.y = h.rotation.y
+	ghost_body_anim = HeroAnim.make(ghost_body)
+	ghost_body_anim.set_base("Death01")
+	if ghost_mat == null:
+		ghost_mat = ShaderMaterial.new()
+		ghost_mat.shader = load("res://shaders/ghost.gdshader")
+	ghost_mat.set_shader_parameter("tint", Color(0.55, 0.82, 1.0) if i == Combat.ASH else Color(1.0, 0.62, 0.78))
+	for m in h.find_children("*", "GeometryInstance3D", true, false):
+		(m as GeometryInstance3D).material_override = ghost_mat
+	ghost_light = OmniLight3D.new()
+	ghost_light.light_color = Color(0.6, 0.85, 1.0) if i == Combat.ASH else Color(1.0, 0.7, 0.85)
+	ghost_light.light_energy = 1.4
+	ghost_light.omni_range = 4.5
+	ghost_light.position = Vector3(0, 1.1, 0)
+	h.add_child(ghost_light)
+	_puff(h.position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+
+
+# ---------------------------------------------------------------- build 20: real-looking ice
+
+func _ice_mat(body: float, bend: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/ice.gdshader")
+	m.set_shader_parameter("body", body)
+	m.set_shader_parameter("bend", bend)
+	return m
+
+
+## A block of ice with crystal shards growing out of it (the cave trap, Ana's ice wall).
+func _ice_cluster(sz: Vector3, body: float) -> MeshInstance3D:
+	var mat := _ice_mat(body, 0.04)
+	var main := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz * Vector3(0.92, 0.94, 0.92)
+	main.mesh = bm
+	main.material_override = mat
+	var r := RandomNumberGenerator.new()
+	r.seed = int(sz.x * 100.0 + sz.y * 10.0)
+	var n := 4 + int(sz.x * 1.5)
+	for k in n:
+		var sh := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		var h := r.randf_range(0.45, 0.95) * sz.y
+		pm.size = Vector3(r.randf_range(0.25, 0.45), h, r.randf_range(0.25, 0.4))
+		sh.mesh = pm
+		sh.material_override = mat
+		var along := (float(k) + 0.5) / n - 0.5
+		sh.position = Vector3(along * sz.x * 0.95, -sz.y * 0.5 + h * 0.45, r.randf_range(-0.5, 0.5) * sz.z * 0.9)
+		sh.rotation = Vector3(r.randf_range(-0.35, 0.35), r.randf_range(0, TAU), r.randf_range(-0.45, 0.45))
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		main.add_child(sh)
+	return main

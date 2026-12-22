@@ -837,6 +837,13 @@ func _init() -> void:
 		check(c.state == "choice", "one pick alone waits for the other")
 		c.choose(1, pair[1])
 		check(c.reveal_t > 0.0, "both answers are shown before anything happens")
+		if pair[0] != pair[1]:  # build 20: different answers -> both see them, then choose again
+			check(c.state == "choice" and c.picks == [-1, -1], "different answers: choose again")
+			c.choose(0, 1)
+			check(c.picks[0] == -1, "no new answer while both answers are still on screen")
+			c.step(Combat.REVEAL_TIME + 0.1)
+			c.choose(0, 2)
+			c.choose(1, 2)
 		c.reveal_t = 0.0
 		if pair == [1, 1]:
 			check(c.state == "fight" and c.heroes[1].spirit and c.finale, "She stays: Ana becomes a spirit, the fight goes on")
@@ -864,8 +871,8 @@ func _init() -> void:
 						c.step(0.05)
 		finals[str(pair)] = c.ending
 	print("  endings: %s" % str(finals))
-	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_potion" and finals.get("[2, 2]") == "villain_puppet"
-		and finals.get("[3, 3]") == "villain_kill", "all four kinds of ending can be reached")
+	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_puppet" and finals.get("[2, 2]") == "villain_puppet"
+		and finals.get("[3, 3]") == "villain_kill", "every ending can be reached, and different answers choose again")
 
 	# build 17: his kit, and the heroes the game plays must be beatable
 	c = fresh()
@@ -931,6 +938,24 @@ func _init() -> void:
 	c.set_hero_pos(1, c.loot[1].pos)
 	c.step(0.05)
 	check(c.state == "clear", "both picked up: on to the campfire")
+	# build 19: a rocket bursts where you aim (not always at its full range)
+	c = fresh()
+	c.start_level(3)
+	c.heroes[0].pos = Vector2(0, 0)
+	c.act(0, "rocket", Vector2(6, 0))
+	var r19: Dictionary = c.shots.back() if not c.shots.is_empty() else {}
+	check(not r19.is_empty() and absf(r19.left - 6.0) < 0.01, "a rocket aimed 6 m away flies 6 m, not its full %d m" % int(Combat.WEAPONS.rocket.range))
+	c.heroes[0].cool = 0.0
+	c.act(0, "rocket", Vector2(40, 0))
+	check(absf(c.shots.back().left - Combat.WEAPONS.rocket.range) < 0.01, "aimed past its range: it stops at the range")
+	# build 19: "Play another ending" goes straight back to the final choice
+	c.state = "ending"
+	c.ending = "puppet"
+	c.heroes[0].down = true
+	c.heroes[1].down = true
+	c.dev("rechoice")
+	check(c.state == "choice" and c.ending == "" and not c.heroes[0].down and not c.heroes[1].down and c.picks == [-1, -1],
+		"from an ending, another ending starts at the final choice, both heroes up")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

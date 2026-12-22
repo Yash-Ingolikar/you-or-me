@@ -72,9 +72,53 @@ def hills(x, z):
     return 0.0 if d <= 0 else min(d, 45.0) * 0.3
 
 
-ground = P.ground_grid("Ground", 96.0, 3.0, 96.0, height=hills)
-ground.data.materials.append(dust)
-ground.parent = root
+# build 19: a painted ground instead of flat dust: warm sand with wind ripples and pale drifts, packed dirt
+# with cracks, grit, and the old bazaar street of worn granite slabs half buried in sand down the middle
+import numpy as np  # noqa: E402
+FAST = os.environ.get("YOM_FAST") == "1"
+
+
+def paint(X, Z):
+    big = P.fbm(X, Z, 0.03, 4, 1)
+    mid = P.fbm(X, Z, 0.12, 3, 2)
+    fine = P.noise(X, Z, 7.0, 3)
+    fine2 = P.noise(X, Z, 19.0, 4)
+    col = P.mix((0.6, 0.44, 0.3), (0.77, 0.61, 0.43), P.smoothstep(0.25, 0.75, big))
+    dirt = P.smoothstep(0.55, 0.7, P.fbm(X, Z, 0.07, 3, 7))
+    col = P.mix(col, (0.45, 0.32, 0.22), dirt * 0.75)
+    crack = (1 - P.smoothstep(0.0, 0.012, np.abs(P.fbm(X, Z, 0.8, 2, 11) - 0.5))) * dirt
+    crack = np.maximum(crack, (1 - P.smoothstep(0.0, 0.01, np.abs(P.noise(X, Z, 2.3, 12) - 0.5))) * dirt * 0.6)
+    col = P.mix(col, (0.3, 0.2, 0.13), crack * 0.5)
+    loose = (1 - dirt) * P.smoothstep(0.3, 0.6, big)
+    u = X * 0.98 + Z * 0.2 + (mid - 0.5) * 3.0           # ripples across the wind (it blows from the west)
+    rip = np.sin(u * 2 * np.pi / 0.55)
+    col *= (1.0 + rip * 0.07 * loose)[..., None]
+    streak = P.smoothstep(0.58, 0.85, P.fbm(X * 0.3, Z * 1.8, 0.22, 3, 13))
+    col = P.mix(col, (0.86, 0.72, 0.54), streak * loose * 0.5)
+    col = P.mix(col, (0.3, 0.23, 0.18), P.smoothstep(0.8, 0.9, fine2) * 0.55)
+    col = P.mix(col, (0.9, 0.8, 0.64), P.smoothstep(0.86, 0.94, P.noise(X, Z, 31.0, 5)) * 0.45)
+    col *= (0.9 + 0.2 * fine)[..., None]
+    # the bazaar street: granite slabs in offset rows, joints dark, sand drifted over parts of it
+    edge = 4.6 + (mid - 0.5) * 2.4
+    road = (1 - P.smoothstep(edge - 0.5, edge + 0.5, np.abs(X))) * (Z > -34.0)
+    row = np.floor(Z / 1.1)
+    off = (row % 2) * 0.8
+    cx = np.floor((X + off) / 1.6)
+    joint = (np.abs((X + off) / 1.6 - np.round((X + off) / 1.6)) < 0.035) | (np.abs(Z / 1.1 - np.round(Z / 1.1)) < 0.05)
+    slab = P.mix((0.5, 0.43, 0.35), (0.66, 0.57, 0.47), P.noise(cx, row, 1.0, 17)) * (0.92 + 0.12 * fine2)[..., None]
+    slab = np.where(joint[..., None], slab * np.float32(0.6), slab)
+    buried = P.smoothstep(0.5, 0.72, P.fbm(X, Z, 0.18, 3, 19))
+    col = P.mix(col, slab, road * (1 - buried * 0.85))
+    return np.clip(col, 0, 1).astype(np.float32)
+
+
+grounds = []
+for name, half, step, res, hole in (("Ground_In", 36.0, 1.5, 1024 if FAST else 2048, None), ("Ground_Out", 96.0, 3.0, 512 if FAST else 1024, 36.0)):
+    ob = P.ground_grid(name, half, step, half, hole=hole, height=hills)
+    ob.parent = root
+    ob.data.materials.append(P.principled("MI_Hampi_" + name, rough=0.95))
+    X, Z = P.texel_grid(res, half)
+    grounds.append((ob, paint(X, Z)))
 rocks = [nat(f"Rock_Medium_{i}") for i in (1, 2, 3)]
 for t in rocks:
     for i in range(len(t.data.materials)):
@@ -125,14 +169,23 @@ def build_fort(bm):
         box(bm, G(x, -43.0, 6.0), (12.0, 4.0, 10.0), 0)       # fort wall
         for c in range(-2, 3):
             box(bm, G(x + c * 2.4, -41.2, 11.6), (1.2, 0.8, 1.2), 0)  # merlons
-    box(bm, G(-5.0, -43.0, 6.0), (2.0, 4.0, 10.0), 1)          # gate towers
-    box(bm, G(5.0, -43.0, 6.0), (2.0, 4.0, 10.0), 1)
-    box(bm, G(0, -43.0, 10.0), (12.0, 4.0, 2.0), 1)
-    box(bm, G(0, -45.0, 4.5), (8.0, 0.5, 9.0), 2)              # dark gateway
     for s in range(4):                                         # steps up the plinth
         box(bm, G(0, -35.0 + s * 0.6, 0.25 + s * 0.5), (12.0, 0.6, 0.5), 0)
 fort = P.mesh_template("Fort", build_fort, [stone, stone_d, P.principled("MI_Gate_Dark", (0.02, 0.015, 0.01), rough=1.0)])
 P.place(root, fort, "Fort", 0, 0)
+
+# build 19: the temple gateway tower (Virupaksha-like) over the fort gate, and the stone chariot
+import hampi_landmarks as HL  # noqa: E402
+import mumbai_props as MP  # noqa: E402
+stucco = P.principled("MI_Gopuram_Stucco", (0.78, 0.71, 0.6), rough=0.9)
+stucco_d = P.principled("MI_Gopuram_Shade", (0.55, 0.49, 0.42), rough=0.9)
+gold = P.principled("MI_Gopuram_Gold", (0.95, 0.7, 0.25), rough=0.35, metal=0.9)
+gate_dark = P.principled("MI_Gopuram_Dark", (0.03, 0.025, 0.02), rough=1.0)
+gopuram = P.mesh_template("Gopuram", HL.build_gopuram, [stone, gate_dark, stucco, stucco_d, gold])
+P.place(root, gopuram, "Gopuram", 0, -45.0, rot=MP.face(0, 1), y=2.0)
+chariot = P.mesh_template("StoneChariot", HL.build_chariot, [granite, stone_d, gold])
+P.place(root, chariot, "StoneChariot", 11.0, -14.0, rot=MP.face(-0.25, 1.0))
+colliders["boxes"].append([11.0, -14.0, 3.2, 4.3, round(MP.face(-0.25, 1.0), 3)])
 
 
 def build_pavilion(bm):  # a pillared open hall with a stepped roof (our own design)
@@ -183,6 +236,21 @@ torches = P.mesh_template("Torches", build_torches, [stone_d, fire])
 P.place(root, torches, "Torches", 0, 0)
 for x, z in torch_posts:
     colliders["circles"].append([x, z, 0.25])
+
+# ------------------------------------------------------------------ build 19: bake soft shade into the painted ground
+for ob, col in grounds:
+    res = col.shape[0] // (2 if col.shape[0] > 1024 else 1)
+    ao = P.bake_ao(ob, res, distance=6.0, samples=8 if FAST else 20)
+    k = col.shape[0] // res
+    ao = np.repeat(np.repeat(ao, k, 0), k, 1)
+    pad = np.pad(ao, 1, mode="edge")
+    ao = sum(pad[1 + dy:1 + dy + ao.shape[0], 1 + dx:1 + dx + ao.shape[1]] for dy in (-1, 0, 1) for dx in (-1, 0, 1)) / 9
+    img = P.save_image("T_" + ob.name, col * (0.4 + 0.6 * np.clip(ao, 0, 1) ** 0.8)[..., None])
+    mat = ob.data.materials[0]
+    tex = mat.node_tree.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    mat.node_tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
 
 # ------------------------------------------------------------------ markers for the game
 P.marker(root, "SPAWN_Ash", -0.7, 4.0, facing=0)

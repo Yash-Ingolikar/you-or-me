@@ -1,6 +1,7 @@
 """Ana. YOM_OUTFIT picks the place's look (plan doc: outfits per place); the red scarf and the braid stay in all:
 cubbon  white kurta with a gold hem, blue jeans, white sneakers (the default)
-mumbai  long white lab coat with teal trim, dark trousers
+mumbai  build 19: a navy lab tech jacket to the hips with glowing teal stripes and an ID badge, black slim trousers,
+        white sneakers (the old long white coat read too much like the Cubbon kurta)
 manali  cream quilted puffer jacket, red knit beanie, jeans, brown boots
 hampi   deep red tunic with a bronze hem, bronze breastplate and belt, brown trousers
 Run: python -I characters/ana.py <out.glb>"""
@@ -24,7 +25,7 @@ ex["Eyebrows"].data.materials[0] = g.recolor(ex["Eyebrows"].data.materials[0], "
 OUTFIT = os.environ.get("YOM_OUTFIT", "cubbon")
 LOOK = {  # kurta / coat / puffer, its trim, trousers, shoes
     "cubbon": [(0.93, 0.91, 0.86), (0.85, 0.62, 0.2), (0.13, 0.22, 0.4), (0.92, 0.92, 0.94)],
-    "mumbai": [(0.9, 0.92, 0.95), (0.08, 0.55, 0.6), (0.14, 0.15, 0.2), (0.16, 0.16, 0.18)],
+    "mumbai": [(0.1, 0.14, 0.24), (0.1, 0.85, 0.9), (0.05, 0.05, 0.07), (0.92, 0.92, 0.94)],
     "manali": [(0.92, 0.89, 0.83), (0.84, 0.8, 0.74), (0.13, 0.22, 0.4), (0.36, 0.22, 0.12)],
     "hampi": [(0.48, 0.07, 0.08), (0.55, 0.33, 0.14), (0.26, 0.18, 0.12), (0.3, 0.2, 0.12)],
 }[OUTFIT]
@@ -32,14 +33,14 @@ covered = []
 extra = []
 kurta_c = g.material("MI_Ana_Kurta", LOOK[0], rough=0.85)
 trim_c = g.material("MI_Ana_KurtaTrim", LOOK[1], rough=0.45, metal=0.0 if OUTFIT in ("mumbai", "manali") else (0.85 if OUTFIT == "hampi" else 0.3),
-                     emission=LOOK[1] if OUTFIT == "mumbai" else None, strength=0.6)
+                     emission=LOOK[1] if OUTFIT == "mumbai" else None, strength=1.6)
 jeans_c = g.material("MI_Ana_Jeans", LOOK[2], rough=0.9)
 scarf_c = g.material("MI_Ana_Scarf", (0.45, 0.015, 0.03), rough=0.9)
 shoe_c = g.material("MI_Ana_Shoes", LOOK[3], rough=0.6)
 
 sneakers = c.sneakers(body, arm, "Ana_Shoes", shoe_c, sole=g.material("MI_Ana_ShoeSole", (0.32, 0.3, 0.3), rough=0.9))
-if OUTFIT != "manali":  # the kurta (and the lab coat, and the Hampi tunic): a top, then a skirt in panels
-    sleeve = m.wrist_x - 0.02 if OUTFIT == "mumbai" else m.elbow_x + 0.09  # three-quarter sleeves (the lab coat: full)
+if OUTFIT not in ("manali", "mumbai"):  # the kurta (and the Hampi tunic): a top, then a skirt in panels
+    sleeve = m.elbow_x + 0.09  # three-quarter sleeves
     k_bottom, k_top = m.hip - 0.03, m.neck - 0.012
     kurta_top = c.top(body, m, "Ana_Kurta", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.011)
 
@@ -84,6 +85,20 @@ if OUTFIT != "manali":  # the kurta (and the lab coat, and the Hampi tunic): a t
         belt = g.ring_mesh(body, "Ana_Belt", [(0, bc[1], bz + 0.02, bc[2] + 0.045, bc[3] + 0.045), (0, bc[1], bz - 0.02, bc[2] + 0.045, bc[3] + 0.045)],
                            g.material("MI_Ana_Belt", (0.24, 0.14, 0.08), rough=0.7), segs=28)
         extra += [plate, belt]
+elif OUTFIT == "mumbai":  # build 19: a short navy tech jacket, glowing teal stripes, an ID badge, slim black trousers
+    sleeve, k_bottom, k_top = m.wrist_x - 0.01, m.hip - 0.06, m.neck + 0.005
+    jacket = c.top(body, m, "Ana_TechJacket", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.022, smooth=8)
+    # teal light lines: the hem, the cuffs, a chest band and the shoulder seams
+    g.split_material(jacket, trim_c, lambda p: p.z < k_bottom + 0.035 or abs(p.x) > sleeve - 0.05
+                     or abs(p.z - (m.arm_z - 0.09)) < 0.012 or (abs(abs(p.x) - m.shoulder_x) < 0.012 and p.z > m.arm_z - 0.06))
+    jeans = c.pants(body, m, "Ana_Jeans", jeans_c, top_z=m.waist, offset=0.012)
+    front = g.body_section(body, m.arm_z - 0.16, pred=lambda co: abs(co.x) < 0.2)
+    badge = g.box(body, "Ana_Badge", (-0.07, front[1] - front[3] - 0.03, m.arm_z - 0.16), (0.045, 0.006, 0.06),
+                  g.material("MI_Ana_Badge", (0.95, 0.97, 1.0), rough=0.4, emission=(0.4, 0.9, 1.0), strength=0.4), bevel=0.004,
+                  only=["spine_03", "spine_02"])
+    extra += [jacket, badge]
+    covered.append(lambda co: c.torso_arms_covered(m, co, sleeve, k_bottom, k_top))
+    covered.append(lambda co: m.ankle + 0.03 < co.z < m.waist - 0.02 and abs(co.x) < 0.35)
 else:  # Manali: a quilted puffer to the hips, jeans, boots, a beanie
     sleeve, k_bottom, k_top = m.wrist_x - 0.01, m.hip - 0.05, m.neck + 0.01
     puffer = c.top(body, m, "Ana_Puffer", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.05, smooth=16)

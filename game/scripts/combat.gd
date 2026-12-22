@@ -169,6 +169,7 @@ const PUZZLES := {"vines": "Untangle the vines on the gate", "wires": "Hack the 
 const PUZZLE_LOCKS := 3
 const PUZZLE_RANGE := 2.4
 const PUZZLE_TRICKLE := 5.0     # while the puzzle is open, a straggler walks in this often
+const TRAP_AT := Vector2(0.0, -24.0)  # Manali: where the cave trap holds a hero, in front of the cave mouth
 const PIN_WAVES := 2            # the injured chapter: pinned under the ice for two waves
 const PIN_TAKEN := 0.5
 ## The choice (plan doc): both lock an answer in secret.
@@ -424,6 +425,22 @@ func dev(cmd: String) -> void:
 				events.append(["dev", "The giant is one hit from the choice"])
 			else:
 				events.append(["dev", "The final choice is in Hampi (pick Hampi first)"])
+		"rechoice":  # build 19: from the credits straight back to the final choice, for another ending
+			if level == LEVELS.size() - 1:
+				stage = stages.size() - 1
+				start_stage(false)
+				for h in heroes:
+					h.hp = h.max
+					h.down = false
+					h.revive_t = 0.0
+					h.shell = false
+					h.shell_t = -1.0
+				wave = stages[stage].waves.size() - 1
+				wave_live = true
+				timer = 0.0
+				var cid := spawn(GIANT, Vector2(0, -14))
+				events.append(["boss", cid, KINDS[GIANT].name])
+				_start_choice(cid)
 		"puzzle":
 			if not puzzle.is_empty():
 				events.append(["pz_done", puzzle.kind])
@@ -565,7 +582,9 @@ func act(i: int, weapon: String, aim: Vector2) -> void:
 		var id := _id()
 		if w.has("jitter"):  # the machine gun sprays a little
 			dir = dir.rotated(rng.randf_range(-w.jitter, w.jitter))
-		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": w.range,
+		# build 19: a rocket flies as far as you aim (from 3 m up to its range) and bursts there, or on the first enemy
+		var reach: float = clampf(aim.length(), 3.0, w.range) if w.has("explode") else w.range
+		shots.append({"id": id, "hero": i, "weapon": weapon, "lob": false, "pos": h.pos + dir * 0.5, "dir": dir, "left": reach,
 			"hit": []})
 		events.append(["shot", id, weapon, h.pos.x, h.pos.y, dir.x, dir.y])
 
@@ -819,10 +838,10 @@ func step(dt: float) -> void:
 	if state == "campfire":
 		_campfire(dt)
 		return
-	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
-		return
-	if reveal_t > 0.0:  # both answers on screen
+	if reveal_t > 0.0:  # both answers on screen (build 20: also after different answers, before choosing again)
 		reveal_t -= dt
+		return
+	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
 		return
 	if state == "loot":
 		_loot(dt)
@@ -921,6 +940,10 @@ func _waves(dt: float) -> void:
 				pin_until = wave + PIN_WAVES
 				heroes[pinned].heal = false
 				heroes[pinned].guard = false
+				if level == 2:  # build 19: the trap springs at the cave mouth (it matches the story scene)
+					var ph: Dictionary = heroes[pinned]
+					ph.pos = resolve(TRAP_AT, HERO_RADIUS, circles, boxes, play)
+					events.append(["move_hero", pinned, ph.pos.x, ph.pos.y])
 				events.append(["pinned", pinned])
 	elif not to_spawn.is_empty() and timer <= 0.0:
 		var kind: int = to_spawn.pop_back()
@@ -1572,7 +1595,7 @@ func _start_choice(id: int) -> void:
 
 ## A player's secret pick (index into PICKS). Solo: the game copies the player's pick for the partner.
 func choose(i: int, pick: int) -> void:
-	if state != "choice" or picks[i] >= 0 or pick < 0 or pick >= PICKS.size():
+	if state != "choice" or picks[i] >= 0 or pick < 0 or pick >= PICKS.size() or reveal_t > 0.0:
 		return
 	picks[i] = pick
 	events.append(["picked", i])
@@ -1601,9 +1624,11 @@ func _resolve_choice() -> void:
 		state = "fight"
 		events.append(["sacrifice", sacrificed])
 		return
-	var goal := "potion" if a != b else ("puppet" if a == 2 else "kill")
-	if a != b:
+	if a != b:  # build 20 (Yash): different answers are not an ending: you see both, then choose again
 		events.append(["mismatch"])
+		picks = [-1, -1]
+		return
+	var goal := "puppet" if a == 2 else "kill"
 	state = "villain"
 	villain = {"id": id, "goal": goal, "move": Vector2.ZERO, "t": 0.0, "touch": [0.0, 0.0], "skin_t": 0.0,
 		"cd": {"hurl": 1.0, "slam": 2.0, "charge": 2.0, "puppets": 4.0, "skin": 3.0}, "dash_t": 0.0, "dash": Vector2.ZERO, "hit": []}
@@ -1761,6 +1786,8 @@ func _ending(kind: String) -> void:
 	ending = kind
 	shots.clear()
 	lobs.clear()
+	cells.clear()  # build 20: no attack tiles left on the floor under the ending
+	zones.clear()
 	events.append(["ending", kind])
 
 

@@ -130,12 +130,58 @@ for i, (x, z, s) in enumerate(((-17.0, -22.0, 1.4), (19.0, 11.0, 1.2), (-6.0, 24
     colliders["circles"].append([x, z, 1.5 * s])
 
 # ------------------------------------------------------------------ the trekkers' camp: tents, a dhaba, lanterns, bunting
-def build_tent(bm):
-    cone(bm, G(0, 0, 0), 1.6, 0.05, 1.7, 4, 0, rot=math.pi / 4)
-for t, x, z, r in ((tent_o, -14.0, -6.0, 0.4), (tent_y, -10.0, -12.0, -0.3), (tent_b, 13.0, 4.0, 0.9), (tent_o, 9.0, 12.0, 0.2)):
-    tt = P.mesh_template(f"Tent_{x:.0f}", build_tent, [t])
-    P.place(root, tt, f"Tent_{x:.0f}_{z:.0f}", x, z, rot=r)
+# build 19: a trek camp: dome tents round a stone-ring bonfire with log benches, a guitar, packs and poles
+import manali_camp as MC  # noqa: E402
+import mumbai_props as MP  # noqa: E402
+FIRE = (-15.5, 2.5)
+fly = P.principled("MI_Tent_Fly", (0.2, 0.22, 0.25), rough=0.7, cull=False)
+door = P.principled("MI_Tent_Door", (0.05, 0.05, 0.07), rough=0.9, cull=False)
+rope = P.principled("MI_Tent_Rope", (0.6, 0.6, 0.62), rough=0.8)
+tent_g = P.principled("MI_Tent_Green", (0.15, 0.55, 0.3), rough=0.7, cull=False)
+tent_r = P.principled("MI_Tent_Red", (0.8, 0.12, 0.1), rough=0.7, cull=False)
+for t, x, z, aim in ((tent_o, -14.0, -6.0, FIRE), (tent_y, -9.5, -11.5, FIRE), (tent_g, -22.0, -3.5, FIRE),
+                     (tent_b, 13.0, 4.0, (0.0, 0.0)), (tent_o, 9.0, 12.0, (0.0, 0.0)), (tent_r, 16.5, 10.5, (0.0, 0.0))):
+    tt = P.mesh_template(f"Tent_{x:.0f}", MC.build_dome_tent, [t, fly, door, rope])
+    P.place(root, tt, f"Tent_{x:.0f}_{z:.0f}", x, z, rot=MP.face(aim[0] - x, aim[1] - z))
     colliders["circles"].append([x, z, 1.3])
+stone = P.principled("MI_Fire_Stone", (0.3, 0.3, 0.33), rough=0.95)
+log = P.principled("MI_Fire_Log", (0.3, 0.18, 0.1), rough=0.9)
+flame = P.principled("MI_Bonfire_Lamp_Glow", (1.0, 0.55, 0.12), rough=0.3, emission=(1.0, 0.45, 0.08), strength=1.0)
+ember = P.principled("MI_Ember_Lamp_Glow", (0.9, 0.2, 0.05), rough=0.6, emission=(0.8, 0.15, 0.02), strength=1.0)
+metal = P.principled("MI_Fire_Metal", (0.2, 0.2, 0.22), rough=0.4, metal=0.8)
+gwood = P.principled("MI_Guitar_Wood", (0.6, 0.35, 0.15), rough=0.5)
+gdark = P.principled("MI_Guitar_Dark", (0.12, 0.07, 0.04), rough=0.6)
+pack_r = P.principled("MI_Pack_Red", (0.7, 0.1, 0.08), rough=0.8)
+pack_b = P.principled("MI_Pack_Blue", (0.1, 0.25, 0.6), rough=0.8)
+fire = P.mesh_template("Bonfire", MC.build_bonfire, [stone, log, flame, ember, metal, gwood, gdark, pack_r, pack_b, snow])
+P.place(root, fire, "Bonfire", *FIRE)
+colliders["circles"].append([FIRE[0], FIRE[1], 1.05])
+for k in range(3):
+    a = math.radians(-30 + k * 120)
+    colliders["circles"].append([FIRE[0] + math.sin(a) * 2.2, FIRE[1] + math.cos(a) * 2.2, 0.55])
+board = P.principled("MI_Sign_Board", (0.55, 0.38, 0.2), rough=0.85)
+post = P.mesh_template("TrailSign", MC.build_signpost, [wood, board])
+P.place(root, post, "TrailSign", -6.5, 9.0, rot=MP.face(0.3, 1.0))
+colliders["circles"].append([-6.5, 9.0, 0.25])
+ink = P.principled("MI_Sign_Ink", (0.12, 0.07, 0.03), rough=0.9)
+for text, dx, y, size, tilt in (("BASE CAMP  3200 m", 0.45, 1.75, 0.17, 0.08), ("MANALI  14 km", -0.4, 1.25, 0.16, -0.12)):
+    cu = bpy.data.curves.new("SignText", "FONT")
+    cu.body = text
+    cu.align_x = "CENTER"
+    cu.align_y = "CENTER"
+    cu.size = size
+    cu.extrude = 0.005
+    tob = bpy.data.objects.new("SignText", cu)
+    bpy.context.scene.collection.objects.link(tob)
+    me = bpy.data.meshes.new_from_object(tob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    bpy.data.objects.remove(tob, do_unlink=True)
+    me.materials.clear()
+    me.materials.append(ink)
+    me.transform(Matrix.Rotation(math.radians(90), 4, "X"))
+    me.transform(Matrix.Rotation(tilt, 4, "Y"))
+    rot = MP.face(0.3, 1.0)
+    ob = bpy.data.objects.new("SignText_" + text, me)
+    P.place(root, ob, "SignText_" + text.split()[0], -6.5 + math.cos(rot) * dx + math.sin(rot) * -0.05, 9.0 - math.sin(rot) * dx + math.cos(rot) * -0.05 + 0.0, rot=rot, y=y)
 
 
 def build_dhaba(bm):  # a tin-roof tea shack with a bench and a lantern
@@ -162,7 +208,8 @@ for x, z in posts:
 
 def build_bunting(bm):  # strings of little flags between the lantern posts, sagging
     k = 0
-    for (ax, az), (bx, bz) in ((posts[0], posts[1]), (posts[1], posts[2]), (posts[2], posts[3]), (posts[4], posts[5])):
+    for (ax, az), (bx, bz) in ((posts[0], posts[1]), (posts[1], posts[2]), (posts[2], posts[3]), (posts[4], posts[5]),
+                               (posts[0], posts[4]), (posts[3], posts[5]), ((-14.0, -6.0), posts[1])):  # build 19: more flags
         a, b = Vector((ax, -az, 2.7)), Vector((bx, -bz, 2.7))
         n = int((b - a).length / 0.7)
         yaw = math.atan2(b.y - a.y, b.x - a.x)

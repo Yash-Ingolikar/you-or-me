@@ -11,12 +11,12 @@ const FLAT_VOICES := 6
 const GAP := 0.06            # the same bank never starts twice within this many seconds (a crowd of hits stays clear)
 ## loudness per bank in dB (the files are peak-normalised; this balances them by ear)
 const VOLUME := {"swing": -6.0, "hit": -4.0, "hit_heavy": -2.0, "thud": -4.0, "card": -8.0, "laser": -9.0,
-	"zap": -7.0, "flame": -9.0, "ice": -7.0, "rocket": -5.0, "boom": -1.0, "gun": -12.0, "zombie": -6.0,
+	"zap": -1.0, "flame": -9.0, "ice": -4.0, "rocket": -5.0, "boom": -1.0, "gun": -8.0, "zombie": -6.0,
 	"zombie_die": -4.0, "roar": -2.0, "ash_hurt": -5.0, "ash_down": -2.0, "ana_hurt": -5.0, "ana_down": -2.0,
 	"villain": -3.0, "villain_die": 0.0, "dog": -7.0, "dog_die": -5.0, "wolf": -6.0, "bear": -4.0, "drone": -9.0,
 	"crumble": -4.0, "poof": -8.0, "clang": -6.0, "power": -4.0, "heal": -9.0, "pickup": -6.0, "drink": -5.0,
 	"revive": -3.0, "lantern": -8.0, "wave": -6.0, "clear": -4.0, "fail": -4.0, "pz_ok": -8.0, "pz_wrong": -6.0,
-	"pz_lock": -5.0, "pz_done": -3.0, "portal": -2.0, "throw": -8.0}
+	"pz_lock": -5.0, "pz_done": -3.0, "portal": -2.0, "throw": -8.0, "thunder": -2.0}
 const AMBIENCE := {"amb_wind": -12.0, "amb_rain": -10.0, "amb_crowd": -16.0, "amb_fire": -9.0}
 
 var banks := {}       # bank -> Array of AudioStream
@@ -118,6 +118,12 @@ func ambience(want: Array) -> void:
 			p.play()
 		elif not on and p.playing and p.volume_db <= -59.0:
 			p.stop()
+
+
+## Build 19: the wind, rain and crowd loops hold while the game is paused.
+func set_paused(on: bool) -> void:
+	for bank in loops:
+		loops[bank].stream_paused = on
 
 
 func set_muted(on: bool) -> void:
