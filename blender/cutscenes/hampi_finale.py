@@ -861,6 +861,7 @@ def stage(t):
     lin = u / dur
     for w in CAST:
         w.hide(True)
+    key.visible_glossy = fill.visible_glossy = name != "still"      # there the puddle would mirror the lamps as a white pool
     ana.lying = name == "still" or (name in ("fallen", "spirit") and gone is ana)
     for o in LOCKET + BOLTS + [o for o, *_ in ROCKS]:
         o.hide_render = True
