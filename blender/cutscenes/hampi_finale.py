@@ -246,10 +246,13 @@ def drape(a):
 
     def update():
         hang()
-        if not a.lying:
+        if not (a.lying or a.sitting):
             return
         o, M = a.skirt.o, a.arm.matrix_world
         P, back = a.arm.pose.bones, M.inverted()
+        if a.sitting:
+            lap(o, M, P, back)
+            return
         legs = []
         for sd in ("l", "r"):
             j = [M @ P[f"{b}_{sd}"].head for b in ("thigh", "calf", "foot")]
@@ -268,10 +271,40 @@ def drape(a):
             v.co = back @ w
         o.data.update()
 
+    def lap(o, M, P, back):
+        """Sitting, facing the camera (-Y): the front lies along her thighs to the knees, the back is gathered on the seat."""
+        legs = []
+        for sd in ("l", "r"):
+            p, q = (M @ P[f"{b}_{sd}"].head for b in ("thigh", "calf"))
+            q = q + (q - p).normalized() * 0.05
+            legs += [(p.lerp(q, i / 15), mix(0.100, 0.084, i / 15)) for i in range(16)]
+        hips = (legs[0][0] + legs[16][0]) / 2
+        knee = min(c.y for c, _ in legs)
+        seat = hips.z - 0.085
+        n_ = a.skirt.SEGS
+        for n, v in enumerate(o.data.vertices):
+            i, m = divmod(n, n_)
+            q = i / (a.skirt.ROWS - 1)
+            c, s = a.skirt.dirs[m]
+            w = M @ v.co
+            front = smooth(-0.25, 0.55, -s)
+            y = mix(hips.y + s * 0.14, mix(hips.y - 0.08, knee - 0.035, q), front)
+            x = hips.x + c * (0.185 + 0.035 * q) * (1 + 0.03 * q * math.sin(m / n_ * math.tau * 11))
+            top = seat
+            for p, r in legs:
+                if abs(p.y - y) < 0.05:
+                    away = 0.35 * smooth(0, r, abs(x - p.x)) + 0.65 * smooth(r * 0.9, r * 1.7, abs(x - p.x))
+                    if (x - p.x) * (p.x - hips.x) < 0:       # between her knees the cloth is held up by both
+                        away *= 0.35
+                    top = max(top, seat + (p.z + r + 0.016 - seat) * (1 - away))
+            top -= 0.03 * smooth(0.86, 1.0, q) * front
+            v.co = back @ w.lerp(Vector((x, y, top)), smooth(0.03, 0.26, q))
+        o.data.update()
+
     a.skirt.update = update
 
 
-ana.lying = False
+ana.lying = ana.sitting = False
 drape(ana)
 WHO = {"Ana": ana, "Ash": ash}
 HERO = dict(WHO)
@@ -728,6 +761,9 @@ for who in (ana, ash):                # their own eyes can be lit green by the c
 if not DAWN:                          # the storm light on the gate tower, so the place can be read
     F.light("AREA", (-26, 14, 20), 9000, (0.45, 0.62, 0.95), 12, (0, 44, 14)).visible_glossy = False    # no water-like glare on the wall
     F.light("AREA", (20, 26, 3), 1500, (1.0, 0.50, 0.20), 6, (4, 44, 8))
+if ghost and gone is ana:
+    ghost.lying = ghost.sitting = False
+    drape(ghost)
 sun = F.light("SUN", (0, 0, 20), 0.0, (0.60, 0.74, 1.0), 0.2, (0, 0, 0))
 sun.rotation_euler = (Vector((0.45, -0.75, -0.9))).to_track_quat("-Z", "Y").to_euler()    # from behind the fort, over the left shoulder
 bolt = F.light("SUN", (0, 0, 20), 0.0, (0.80, 0.88, 1.0), 0.05, (0, 0, 0))
@@ -862,6 +898,9 @@ def stage(t):
     for w in CAST:
         w.hide(True)
     key.visible_glossy = fill.visible_glossy = name != "still"      # there the puddle would mirror the lamps as a white pool
+    ana.sitting = name in ("bench", "smile") and stay is ana
+    if ghost and gone is ana:
+        ghost.sitting = name in ("bench", "smile")
     ana.lying = name == "still" or (name in ("fallen", "spirit") and gone is ana)
     for o in LOCKET + BOLTS + [o for o, *_ in ROCKS]:
         o.hide_render = True
@@ -1292,7 +1331,7 @@ def stage(t):
         lamp(key, Vector((-2.4, HP.y - 3.2, 2.6)), (0, HP.y, 1.4), 80)
         lamp(fill, Vector((2.4, HP.y - 2.4, 0.9)), c0, 24)
         if name == "plead":
-            F.aim(cam, Vector((mix(1.3, 0.8, q), HP.y - mix(5.4, 4.7, q), 0.75)), Vector((0, HP.y + 0.4, mix(1.62, 1.66, q))), 27, c0, 4.0, t=t)
+            F.aim(cam, Vector((mix(0.55, 0.15, q), HP.y - mix(5.4, 4.7, q), 0.75)), Vector((0, HP.y + 0.4, mix(1.62, 1.66, q))), 27, c0, 4.0, t=t)
         elif name == "name":
             h = bone(man, "Head", (0, -0.4, 0.3))
             F.aim(cam, Vector((mix(0.75, 0.5, q), h.y - mix(2.7, 2.2, q), h.z - 0.85)), h + Vector((0.12, 0, -0.10)), 36, h, 2.6, shake=0.005, t=t)
