@@ -14,6 +14,7 @@ python cutscenes/finish.py /tmp/trap out/manali_trap_ana                        
 - `--scale 1.5 --samples 32` is the high-quality setting (1080p); it wants a GPU.
 - The characters, wolves and pines come from `game/assets`, so no asset packs are needed.
 - `../lib/film.py`: actors (clip mixing, two-bone reach, blinking and brows), close-up wardrobe, snow, fire, ice, fog.
+- A new scene keeps its sound cues in `cutscenes/<scene>_sound.py`: `def sounds(put, bed, META, END)`. `finish.py` finds it by the scene name in `meta.json`.
 - Sounds are the game's own CC0 effects. No music is added (project rule).
 
 | Scene | Plays | Status |

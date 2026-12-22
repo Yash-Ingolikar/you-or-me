@@ -57,7 +57,15 @@ def _fog(mat):
     L(exp.outputs[0], inv.inputs[1])
     L(inv.outputs[0], gate.inputs[0])
     L(path.outputs["Is Camera Ray"], gate.inputs[1])
-    L(gate.outputs[0], mixs.inputs[0])
+    fac = gate.outputs[0]
+    b = src.node if src.node.type == "BSDF_PRINCIPLED" else None
+    if b and b.inputs["Alpha"].links:       # the see-through parts of leaf and grass cards stay clear in the fog
+        cut = N("ShaderNodeMath")
+        cut.operation = "MULTIPLY"
+        L(fac, cut.inputs[0])
+        L(b.inputs["Alpha"].links[0].from_socket, cut.inputs[1])
+        fac = cut.outputs[0]
+    L(fac, mixs.inputs[0])
     L(src, mixs.inputs[1])
     L(em.outputs[0], mixs.inputs[2])
     L(mixs.outputs[0], out.inputs["Surface"])
@@ -611,7 +619,7 @@ def setup(res=(1280, 720), samples=24):
     if c.device == "GPU" and hasattr(c, "denoising_use_gpu"):
         c.denoising_use_gpu = True
     c.max_bounces, c.diffuse_bounces, c.glossy_bounces = 2, 1, 1
-    c.transparent_max_bounces, c.transmission_bounces = 8, 1
+    c.transparent_max_bounces, c.transmission_bounces = 32, 1
     c.caustics_reflective = c.caustics_refractive = False
     c.sample_clamp_indirect = 3.0
     s.render.use_persistent_data = True
@@ -1046,7 +1054,7 @@ def dress_cubbon(ana, ash, seated=False, open_jacket=False):
         drop(ana, p)
     if not seated:
         top = find(ana, "Ana_Kurta")[0]
-        ana.skirt = Skirt(ana, top, mat("KurtaCotton", (0.80, 0.77, 0.72), 0.9, bump=0.12, bump_scale=70), mat("KurtaGold", (0.72, 0.50, 0.18), 0.6))
+        ana.skirt = Skirt(ana, top, mat("KurtaCotton", (0.80, 0.77, 0.72), 0.9), mat("KurtaGold", (0.72, 0.50, 0.18), 0.6))
     round_off(find(ana, "Ana_Kurta")[0], 0, thick=0.006)
     neck_wrap(ana, "AnaScarf1", red, 0.092, 0.000, 0.030, 0.027, "spine_03", 0.10, 3, -0.018, 1.06, 1.0)
     neck_wrap(ana, "AnaScarf2", red, 0.080, 0.032, 0.026, 0.023, "neck_01", 0.12, 8, -0.014, 1.03, 1.0)
