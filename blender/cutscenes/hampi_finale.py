@@ -238,6 +238,41 @@ def hero(name):
 
 
 ana, ash = hero("Ana"), hero("Ash")
+
+
+def drape(a):
+    """When she lies on her back the skirt is a stiff ring: let the cloth fall over her legs and onto the stones."""
+    hang = a.skirt.update
+
+    def update():
+        hang()
+        if not a.lying:
+            return
+        o, M = a.skirt.o, a.arm.matrix_world
+        P, back = a.arm.pose.bones, M.inverted()
+        legs = []
+        for sd in ("l", "r"):
+            j = [M @ P[f"{b}_{sd}"].head for b in ("thigh", "calf", "foot")]
+            for p, q, ra, rb in ((j[0], j[1], 0.100, 0.088), (j[1], j[2], 0.088, 0.064)):
+                legs += [(p.lerp(q, i / 15), mix(ra, rb, i / 15)) for i in range(16)]
+        rows = a.skirt.ROWS
+        for n, v in enumerate(o.data.vertices):
+            k = smooth(0.10, 0.45, (n // a.skirt.SEGS) / (rows - 1))
+            w = M @ v.co
+            top = 0.02
+            for c, r in legs:
+                along, side = abs(w.y - c.y), abs(w.x - c.x)
+                if along < 0.05 and side < r * 2.4:
+                    top = max(top, (c.z + r + 0.014) * (1 - smooth(r * 0.55, r * 2.4, side)))
+            w.z = mix(w.z, max(0.006, min(w.z, top)), k)
+            v.co = back @ w
+        o.data.update()
+
+    a.skirt.update = update
+
+
+ana.lying = False
+drape(ana)
 WHO = {"Ana": ana, "Ash": ash}
 HERO = dict(WHO)
 gone, stay = HERO[G], HERO[S]
@@ -826,6 +861,7 @@ def stage(t):
     lin = u / dur
     for w in CAST:
         w.hide(True)
+    ana.lying = name == "still" or (name in ("fallen", "spirit") and gone is ana)
     for o in LOCKET + BOLTS + [o for o, *_ in ROCKS]:
         o.hide_render = True
     for b in (KD, BD, XD):
