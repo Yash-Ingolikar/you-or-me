@@ -72,9 +72,9 @@ FILMS = {
         ("eyes", 0.5, 2.6, "Ana", "Ash... I can't feel my hands."),
         ("army", 1.2, 5.4, "Kylian", "There. Together forever. Just as you wished."),
     ]),
-    "together": ("", [("stand", 6.2), ("blow", 2.6), ("still", 5.0), ("keepsake", 7.0), ("alone", 6.0)], [
-        ("stand", 0.9, 2.5, "Ana", "Together?"),
-        ("stand", 3.0, 5.6, "Ash", "Next to you. Always."),
+    "together": ("", [("side", 6.2), ("blow", 2.6), ("still", 5.0), ("keepsake", 7.0), ("alone", 6.0)], [
+        ("side", 0.9, 2.5, "Ana", "Together?"),
+        ("side", 3.0, 5.6, "Ash", "Next to you. Always."),
         ("keepsake", 1.0, 5.8, "Kylian", "She called me Kylian. No one is left who does."),
         ("alone", 1.4, 4.8, "Kylian", "Why does it still hurt?"),
     ]),
@@ -155,6 +155,21 @@ def scarf(ana, r0=0.096, y=-0.115):
         F.carry(ana, o, "spine_03")
 
 
+def belt(a, around, z, tall=0.026, grow=0.012):
+    """A clean leather band: the game's belt has a torn edge up close."""
+    F.drop(a, a.name.split("Ghost")[0] + "_Belt")
+    pts = [v.co for o in around for v in o.data.vertices if abs(v.co.z - z) < 0.03 and abs(v.co.x) < 0.24]
+    cy = (min(p.y for p in pts) + max(p.y for p in pts)) / 2
+    rx, ry = max(abs(p.x) for p in pts) + grow, (max(p.y for p in pts) - min(p.y for p in pts)) / 2 + grow
+    prof = [(1.0, -tall), (1.05, -tall * 0.8), (1.05, tall * 0.8), (1.0, tall), (0.94, tall), (0.94, -tall), (1.0, -tall)]
+    o = F._lathe(a.name + "Belt", prof, F.mat(a.name + "Leather", (0.13, 0.06, 0.03), 0.45, bump=0.2, bump_scale=60), rx, ry, 56)
+    o.data.transform(Matrix.Translation((0, cy, z)))
+    F.carry(a, o, "spine_01")
+    b = F._lathe(a.name + "Buckle", [(0.030, 0), (0.036, 0.006), (0.024, 0.010), (0.022, 0.004)], F.mat(a.name + "Buckle", (0.85, 0.58, 0.22), 0.3, 1.0), 1, 1, 24)
+    b.data.transform(Matrix.Translation((0, cy - ry * 1.07, z)) @ Matrix.Rotation(math.pi / 2, 4, "X"))
+    F.carry(a, b, "spine_01")
+
+
 def dress_ana(a):
     """Hampi film wardrobe: red tunic with a bronze hem as one cloth, a hammered breastplate, the red scarf."""
     for p in ("Ana_Scarf", "Ana_KurtaBack", "Ana_KurtaFront", "Ana_KurtaHem", "Ana_KurtaSkirt"):
@@ -163,6 +178,7 @@ def dress_ana(a):
     a.skirt = F.Skirt(a, top, F.mat(a.name + "Tunic", (0.33, 0.035, 0.045), 0.7, bump=0.12, bump_scale=70), F.mat(a.name + "Hem", (0.62, 0.36, 0.14), 0.35, 0.9))
     F.round_off(top, 0, thick=0.004)
     F.round_off(F.find(a, "Ana_Plate")[0], 0, thick=0.010, calm=20)
+    belt(a, F.find(a, "Ana_Plate") + [top], 0.79)
     scarf(a)
     a.face = F.Face(a, (0.36, 0.17, 0.09))
 
@@ -171,6 +187,13 @@ def dress_ash(a):
     for p, n in (("Ash_Tunic", 6), ("Ash_Plate", 20), ("Ash_Pauldron", 12)):
         for o in F.find(a, p):
             F.round_off(o, 0, thick=0.004 if p == "Ash_Tunic" else 0.010, calm=n)
+    me = F.find(a, "Ash_Tunic")[0].data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0.772 and abs(f.calc_center_median().x) < 0.24], context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+    belt(a, F.find(a, "Ash_Plate") + F.find(a, "Ash_Tunic"), 0.785)
     navy = F.mat(a.name + "Collar", (0.07, 0.10, 0.22), 0.8, bump=0.2, bump_scale=60)
     F.neck_wrap(a, a.name + "Collar1", navy, 0.112, -0.012, 0.022, 0.030, "spine_03", 0.06, 4, -0.002, 1.16, 1.0)
     F.neck_wrap(a, a.name + "Collar2", navy, 0.092, 0.018, 0.016, 0.022, "neck_01", 0.06, 6, 0.0, 1.10, 1.0)
@@ -195,7 +218,8 @@ def hero(name):
 
 ana, ash = hero("Ana"), hero("Ash")
 WHO = {"Ana": ana, "Ash": ash}
-gone, stay = WHO[G], WHO[S]
+HERO = dict(WHO)
+gone, stay = HERO[G], HERO[S]
 CAST = [ana, ash]
 
 # ---- the masked man, turned to stone: granite with light in its cracks
@@ -278,7 +302,7 @@ for o in man.meshes:
 
 # ---- his wife's locket: a gold oval that opens on a small portrait (our own drawing)
 gold = F.mat("LocketGold", (0.95, 0.66, 0.22), 0.22, 1.0)
-cream = F.mat("LocketCream", (0.86, 0.76, 0.58), 0.6, emit=(1.0, 0.75, 0.45), strength=0.25)
+cream = F.mat("LocketCream", (0.86, 0.76, 0.58), 0.6, emit=(1.0, 0.75, 0.45), strength=0.08)
 inkm = F.mat("LocketInk", (0.16, 0.07, 0.05), 0.7)
 rose = F.mat("LocketRose", (0.62, 0.22, 0.20), 0.7)
 
@@ -372,7 +396,7 @@ for m in {m for o in FORT if o.type == "MESH" for m in o.data.materials if m}:
     geo, nz, bp, mr = (nt.nodes.new(k) for k in ("ShaderNodeNewGeometry", "ShaderNodeTexNoise", "ShaderNodeBump", "ShaderNodeMapRange"))
     ground = m.name.startswith("MI_Hampi_Ground")
     nz.inputs["Scale"].default_value, nz.inputs["Detail"].default_value = (0.7 if ground else 2.2), 6.0
-    bp.inputs["Strength"].default_value, bp.inputs["Distance"].default_value = (0.25 if ground else 0.7), 0.06
+    bp.inputs["Strength"].default_value, bp.inputs["Distance"].default_value = (0.25 if ground else 0.35), 0.06
     nt.links.new(geo.outputs["Position"], nz.inputs["Vector"])
     nt.links.new(nz.outputs[0], bp.inputs["Height"])
     if not b.inputs["Normal"].links:
@@ -429,7 +453,7 @@ if DAWN:
         bmesh.ops.create_icosphere(bm, subdivisions=1, radius=R.uniform(0.10, 0.28), matrix=Matrix.Translation((math.cos(a) * 160, math.sin(a) * 160, z)))
     STARS.append(F.obj("Stars", bm, starm))
     bm = bmesh.new()                  # the one new star, with four long thin rays
-    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.8)
+    bmesh.ops.create_icosphere(bm, subdivisions=2, radius=1.5)
     for ax, l in (("Y", 1), ("X", 1)):
         for s in (1, -1):
             pass
@@ -457,7 +481,7 @@ for i, tl in enumerate(LIGHTNING):
     BOLTS.append(F.obj("Bolt", bm, boltm))
 
 # ---- rain: thin streaks round the camera, and small crowns where drops land
-rain = F.Snow(1500, (11, 11, 7), 0.0042, 5, 0.55)
+rain = F.Snow(1500, (11, 11, 7), 0.0030, 5, 0.30)
 RAIN_N = 260
 sm = F.mat("Splash", (0.7, 0.8, 0.9), 0.3, emit=(0.6, 0.75, 0.9), strength=0.35)
 _sm = bpy.data.meshes.new("Splash")
@@ -496,11 +520,11 @@ def ghost_mat():
     nt.nodes.remove(nt.nodes["Principled BSDF"])
     em, tr, ms, lw, geo, pw, ad, bk, fade = (N(k) for k in ("ShaderNodeEmission", "ShaderNodeBsdfTransparent", "ShaderNodeMixShader", "ShaderNodeLayerWeight", "ShaderNodeNewGeometry",
                                                             "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeMath", "ShaderNodeMath"))
-    em.inputs[0].default_value, em.inputs[1].default_value = (0.50, 0.80, 1.0, 1), 2.2
+    em.inputs[0].default_value, em.inputs[1].default_value = (*((0.16, 0.46, 1.0) if G == "Ash" else (1.0, 0.30, 0.55)), 1), 2.4
     lw.inputs[0].default_value = 0.5
-    pw.operation, pw.inputs[1].default_value = "POWER", 1.6
-    ad.operation, ad.inputs[1].default_value = "MULTIPLY_ADD", 0.75
-    ad.inputs[2].default_value = 0.13
+    pw.operation, pw.inputs[1].default_value = "POWER", 1.5
+    ad.operation, ad.inputs[1].default_value = "MULTIPLY_ADD", 0.80
+    ad.inputs[2].default_value = 0.09
     bk.operation, bk.inputs[0].default_value = "SUBTRACT", 1.0
     fade.operation = "MULTIPLY"
     last = N("ShaderNodeMath")
@@ -570,9 +594,9 @@ if FILM == "farewell":
                       Vector((R.uniform(-1, 1), R.uniform(-1, 1), 0)), R.uniform(-3, 3)))
         rest_attr(ROCKS[-1][0])
 dustm = F.mat("StoneDust", (0.30, 0.27, 0.25), 1.0)
-KD = F.Burst("KneeDust", 70, GP + Vector((0, -0.5, 0.1)), KNEEL, dustm, 3.4, 1.8, 0.07, 5, 1.1)
-BD = F.Burst("FallDust", 90, GP + Vector((0, -0.4, 0.5)), BREAK + 0.5, dustm, 3.6, 2.2, 0.08, 7, 1.1)
-XD = F.Burst("BlowDust", 90, HP + Vector((0, 0, 0.1)), BLOW, dustm, 5.0, 3.2, 0.08, 8, 0.7)
+KD = F.Burst("KneeDust", 70, GP + Vector((0, -0.5, 0.1)), KNEEL, dustm, 3.4, 1.8, 0.035, 5, 1.1)
+BD = F.Burst("FallDust", 90, GP + Vector((0, -0.4, 0.5)), BREAK + 0.5, dustm, 3.6, 2.2, 0.035, 7, 1.1)
+XD = F.Burst("BlowDust", 90, HP + Vector((0, 0, 0.1)), BLOW, dustm, 5.0, 3.2, 0.04, 8, 0.7)
 
 # ---- the bench of fallen stone, and the last camp
 SEAT = Vector((0.0, 6.0, 0.0))
@@ -598,11 +622,11 @@ if DAWN:
     F.tube(bm, [(-0.95 + i * 0.19, 0.20 + 0.02 * math.sin(i), 0.23) for i in range(11)], [0.17 + 0.012 * math.sin(i * 1.7) for i in range(11)], 14)
     F.obj("CampLog", bm, woodm, True, CX)
     stonem = F.mat("CampStone", (0.24, 0.23, 0.24), 0.95, bump=0.5, bump_scale=8, vary=0.25)
-    FP = CX + Vector((1.25, -0.55, 0.04))
+    FP = CX + Vector((0.95, -0.75, 0.04))
     for i in range(10):
         a = i / 10 * math.tau
         F.rock(f"CampRing{i}", i + 3, (0.10, 0.085, 0.075), stonem, 2, 0.3, False, FP + Vector((math.cos(a) * 0.38, math.sin(a) * 0.38, 0.02)))
-    fire = F.Fire("LastFire", 0.34, 18, 2, 95)
+    fire = F.Fire("LastFire", 0.36, 26, 2, 95)
     steel = F.mat("Steel", (0.6, 0.6, 0.62), 0.28, 1.0)
     chai = F.mat("Chai", (0.42, 0.20, 0.08), 0.3)
     slab = F.rock("CampTable", 5, (0.42, 0.26, 0.11), stonem, 4, 0.12, False, CX + Vector((-0.05, -1.05, 0.03)))
@@ -617,6 +641,10 @@ if DAWN:
         for k in range(5):
             bmesh.ops.create_cone(bm, cap_ends=True, segments=11, radius1=1.25 * (1 - k * .17), radius2=0.05, depth=h * .34, matrix=Matrix.Translation((0, 0, h * (.2 + k * .17))) @ Matrix.Rotation(k, 4, "Z"))
         F.obj("CampPine", bm, pine, False, CX + Vector((math.cos(a) * dd, math.sin(a) * dd, 0)))
+    camp = {n: F.Actor(f"characters/{n.lower()}_manali.glb", ["Sitting_Idle_Loop"], n + "Camp") for n in ("Ana", "Ash")}   # the clothes of that night
+    spare = F.Actor("characters/villain.glb", ["Idle_Loop"], "Spare")
+    F.dress(camp["Ana"], camp["Ash"], spare)
+    CAST += [camp["Ana"], camp["Ash"], spare]
     flakes = F.Snow(420, (10, 10, 6), 0.012, 3)
 
 # ---- the people he has turned
@@ -641,6 +669,9 @@ for who in (ana, ash):                # their own eyes can be lit green by the c
         EYE.setdefault(who.name, []).append(next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"))
 
 # ---- lights
+if not DAWN:                          # the storm light on the gate tower, so the place can be read
+    F.light("AREA", (-26, 14, 20), 9000, (0.45, 0.62, 0.95), 12, (0, 44, 14))
+    F.light("AREA", (20, 26, 3), 1500, (1.0, 0.50, 0.20), 6, (4, 44, 8))
 sun = F.light("SUN", (0, 0, 20), 0.0, (0.60, 0.74, 1.0), 0.2, (0, 0, 0))
 sun.rotation_euler = (Vector((0.45, -0.75, -0.9))).to_track_quat("-Z", "Y").to_euler()    # from behind the fort, over the left shoulder
 bolt = F.light("SUN", (0, 0, 20), 0.0, (0.80, 0.88, 1.0), 0.05, (0, 0, 0))
@@ -654,6 +685,11 @@ for x, y in ((-8, 31), (8, 31), (-23, 8), (23, 8), (-23, -8), (23, -8), (-6, -27
 F.fog_all()
 F.cheap_light()
 print("built", round(time.time() - T0, 1), "s", TOTAL, "frames")
+
+
+for o in bpy.data.objects:            # lamps light the scene, they are never seen in it
+    if o.type == "LIGHT":
+        o.visible_camera = False
 
 
 # ------------------------------------------------------------------ acting helpers
@@ -670,7 +706,7 @@ def legs_straight(who, k):
     bpy.context.view_layer.update()
 
 
-def kneel(who, k, x, y, face, scale=1.0, both=True, clip_t=0.0, low=0.0):
+def kneel(who, k, x, y, face, scale=1.0, both=True, clip_t=0.0, low=0.0, wide=0.0):
     """Down on both knees (or one). low: how far they sink back on their heels."""
     who.hide(False)
     who.place(x, y, -(0.335 + 0.13 * low) * scale * k, face, scale)
@@ -686,12 +722,13 @@ def kneel(who, k, x, y, face, scale=1.0, both=True, clip_t=0.0, low=0.0):
     else:
         who.turn("thigh_l", (1, 0, 0), -92 * k)
         who.turn("calf_l", (1, 0, 0), 92 * k)
+        who.turn("thigh_l", (0, 0, 1), wide * k)
 
 
-def giant(t, k=1.0, bow=14.0, head=8.0, breath=1.0):
-    kneel(man, k, GP.x, GP.y, (0, -1), GIANT, True, t * 0.45)
-    man.turn("spine_01", (1, 0, 0), bow * 0.5 * k + 1.5 * breath * math.sin(t * 1.4))
-    man.turn("spine_03", (1, 0, 0), bow * 0.5 * k)
+def giant(t, k=1.0, bow=14.0, head=8.0, breath=1.0, first=0.5):
+    kneel(man, k, GP.x, GP.y, (0.10, -1), GIANT, False, t * 0.45, wide=16)
+    man.turn("spine_01", (1, 0, 0), bow * first * k + 1.5 * breath * math.sin(t * 1.4))
+    man.turn("spine_03", (1, 0, 0), bow * (1 - first) * k)
     man.turn("Head", (1, 0, 0), head)
 
 
@@ -751,12 +788,14 @@ def flash(t):
     return min(1.0, v_)
 
 
-GREEN, GOLD = (0.20, 1.0, 0.38), (1.0, 0.70, 0.28)
+GREEN, GOLD = (0.20, 1.0, 0.38), (1.0, 0.50, 0.10)
 START_POSE = {}
 
 
 # ------------------------------------------------------------------ the scenes as a function of time
 def stage(t):
+    global stay
+    stay = HERO[S]
     name, u = SHOTS[-1][0], 0.0
     for n, d_ in SHOTS:
         if t < START[n][0] + d_ - 1e-6:
@@ -764,6 +803,11 @@ def stage(t):
             break
     dur = START[name][1]
     q = smooth(0, dur, u)
+    WHO.update(HERO)                  # whose head a speech bubble points at
+    if ghost and name in ("spirit", "bench", "smile"):
+        WHO[G] = ghost
+    if name == "two_cups":
+        WHO[S] = camp[S]
     lin = u / dur
     for w in CAST:
         w.hide(True)
@@ -771,6 +815,9 @@ def stage(t):
         o.hide_render = True
     for b in (KD, BD, XD):
         b.update(t)
+        if t - b.t0 > 1.6:            # dust settles into the wet and is gone
+            for o in b.o:
+                o.hide_render = True
     ana.face.set(t, worry=0.9, seed=0.0)
     ash.face.set(t, worry=0.7, seed=1.4)
     if ghost:
@@ -793,11 +840,11 @@ def stage(t):
         CLOUD.inputs["Location"].default_value = (t * 0.012, t * 0.006, t * 0.01)
         SKY_B.inputs["Emission Strength"].default_value = 1.0 + 5.0 * fl
         F.sky((0.10, 0.14, 0.20), 0.55 + 1.0 * fl)
-        F.set_fog(tuple(mix(a, b, fl * 0.6) for a, b in zip((0.030, 0.042, 0.055), (0.22, 0.27, 0.36))), 0.021, 7.0)
-        sun.data.energy, bolt.data.energy = 0.9, 3.2 * fl
+        F.set_fog(tuple(mix(a, b, fl * 0.6) for a, b in zip((0.030, 0.042, 0.055), (0.22, 0.27, 0.36))), 0.013, 9.0)
+        sun.data.energy, bolt.data.energy = 1.3, 3.2 * fl
     else:
-        F.sky((0.30, 0.30, 0.42), 0.45)
-        F.set_fog((0.36, 0.24, 0.26), 0.008, 12.0)
+        F.sky((0.42, 0.36, 0.44), 0.75)
+        F.set_fog((0.62, 0.38, 0.32), 0.008, 14.0)
         SKY_B.inputs["Emission Strength"].default_value = 1.0
         sun.data.energy, sun.data.color = 0.0, (1.0, 0.72, 0.50)
         bolt.data.energy = 0
@@ -824,7 +871,7 @@ def stage(t):
         talk(man, t, s_man, 1.8)
         lamp(key, GP + Vector((-2.6, -3.4, 3.4)), GP + Vector((0, 0, 2)), 130)
         lamp(rim, GP + Vector((2.2, 1.4, 3.6)), GP + Vector((0, 0, 2)), 160)
-        F.aim(cam, GP + Vector((mix(1.9, 1.35, q), mix(-5.0, -4.1, q), mix(0.9, 1.15, q))), GP + Vector((0.35, -0.3, mix(1.95, 2.10, q))), 42, GP + Vector((0, -0.6, 2.2)), 2.2, shake=0.006, t=t)
+        F.aim(cam, GP + Vector((mix(1.9, 1.35, q), mix(-5.4, -4.5, q), mix(0.9, 1.15, q))), GP + Vector((0.45, -0.3, mix(2.35, 2.50, q))), 34, GP + Vector((0, -0.6, 2.2)), 2.2, shake=0.006, t=t)
     elif name == "locket":
         giant(t, 1.0, 22, 24)
         talk(man, t, s_man, 1.2)
@@ -834,7 +881,7 @@ def stage(t):
         fist = bone(man, "middle_01_l", (0, -0.05, -0.05))
         sw = 0.10 * math.sin(t * 1.7)
         put_locket(fist + Vector((sw * 0.3, -0.03, -0.20)), 0.30, 0.25 + 0.5 * math.sin(t * 0.9), 0.0, (fist, fist + Vector((0.04, 0.02, 0))), 0.0, 0, sw)
-        look = fist + Vector((0, 0, 0.18))
+        look = fist + Vector((0, 0, 0.02))
         lamp(key, look + Vector((-1.3, -1.6, 0.8)), look, 46)
         lamp(fill, look + Vector((1.6, -1.4, -0.2)), look, 26)
         lamp(rim, GP + Vector((2.2, 1.4, 3.6)), look, 150)
@@ -901,15 +948,15 @@ def stage(t):
         k = smooth(0.0, 1.0, u)
         gx = 0.30 if gone is ash else -0.30
         sx = -gx
-        stand(gone, t, gx * 0.9, HP.y + mix(0.0, 0.42, k), (0.10 * -gx, 1), 0.3)
-        stand(stay, t, sx, HP.y - 0.05, (gx * 1.0, 0.75), 1.1)
+        stand(gone, t, gx * 0.72, HP.y + mix(0.0, 0.34, k), (0.10 * -gx, 1), 0.3)
+        stand(stay, t, sx * 0.80, HP.y - 0.05, (gx * 1.0, 0.75), 1.1)
         back = smooth(2.2, 3.1, u)
         gone.turn("spine_02", (0, 0, 1), (28 if gx > 0 else -28) * back)
         gone.turn("neck_01", (0, 0, 1), (26 if gx > 0 else -26) * back)
         gone.turn("Head", (0, 0, 1), (40 if gx > 0 else -40) * back)
-        wrist = HP + Vector((gx * 0.12, mix(0.10, 0.22, k), 0.80))
+        wrist = HP + Vector((gx * 0.02, mix(0.10, 0.20, k), 0.76))
         gone.reach("l" if gx > 0 else "r", wrist, 1.0)
-        stay.reach("r" if gx > 0 else "l", wrist + Vector((sx * 0.2, -0.05, 0.02)), 1.0, fingers=(gx, 0.6, 0), palm=(0, 0.2, -1))
+        stay.reach("r" if gx > 0 else "l", wrist + Vector((sx * 0.12, -0.03, 0.02)), 1.0, fingers=(gx, 0.6, 0), palm=(0, 0.2, -1))
         stay.fist("r" if gx > 0 else "l", 34)
         talk(stay, t, s_s)
         talk(gone, t, s_g)
@@ -955,33 +1002,33 @@ def stage(t):
         lamp(rim, HP + Vector((1.6, 3.5, 2.6)), HP + Vector((0, 0.5, 1.0)), 90)
         glow.data.energy = 330 * pulse
         sx = -0.55 if stay is ana else 0.55
-        F.aim(cam, HP + Vector((sx * mix(1.9, 1.6, q), mix(-2.7, -2.45, q), 1.42)), HP + Vector((sx * -0.25, 4.0, 1.42)), 36, Vector((0, y, 1.1)), 3.2, t=t)
+        F.aim(cam, HP + Vector((sx * mix(0.75, 0.55, q), mix(-2.9, -2.6, q), 1.35)), HP + Vector((sx * -0.05, 4.0, 1.60)), 34, Vector((0, y, 1.1)), 3.2, t=t)
     elif name in ("give", "light"):
         T_ = t - at("give")
-        giant(t, 1.0, 30, 20)
-        chest = bone(man, "spine_03")
-        to = Vector((0.02, chest.y - 0.62, min(1.28, chest.z - 0.1)))
-        stand(gone, t, 0.10, to.y - 0.52, (0, 1), 0.4)
+        giant(t, 1.0, mix(70, 116, smooth(0, 3.4, T_)), -mix(30, 78, smooth(0, 3.4, T_)), 1.0, 0.70)
+        hd = bone(man, "Head")
+        to = Vector((-0.10, hd.y - 0.50, min(1.46, hd.z + 0.02)))
+        stand(gone, t, -0.16, to.y - 0.50, (0, 1), 0.4)
         put_ = smooth(3.3, 4.6, T_)
         gone.turn("spine_01", (1, 0, 0), 5 * put_)
-        gone.turn("Head", (1, 0, 0), -16)
+        gone.turn("Head", (1, 0, 0), -12)
         gone.reach("r", to, put_, fingers=(0, 0.25, 1), palm=(0, 1, 0))
         gone.open_hand("r", put_)
         talk(gone, t, s_g, 1.4)
         talk(man, t, s_man, 1.4)
         gone.face.set(t, worry=0.4, look=(0, 8), smile=0.5 * smooth(3.4, 4.2, T_), seed=0.2)
         g_ = smooth(4.6, 8.4, T_)
-        set_cracks(tuple(mix(a, b, g_) for a, b in zip(GREEN, GOLD)), 5 * pulse + 16 * g_)
+        set_cracks(tuple(mix(a, b, g_) for a, b in zip(GREEN, GOLD)), 5 * pulse + 5 * g_)
         glow.data.color = tuple(mix(a, b, g_) for a, b in zip(GREEN, GOLD))
         glow.location = to + Vector((-0.7, -0.5, 0.3))
         glow.data.energy = 40 + 110 * g_
         life.location, life.data.energy = to + Vector((0, -0.12, 0)), 30 * g_ + 5
-        motes(t, (0.1, to.y - 0.5, 0.5), (0.1, to.y - 0.5, 1.2), 0.3 + 0.7 * g_, 0.22, 0.8, to if g_ > 0.05 else None)
-        mid = Vector((0, to.y - 0.25, 1.45))
+        motes(t, (-0.16, to.y - 0.5, 0.5), (-0.16, to.y - 0.5, 1.2), 0.3 + 0.7 * g_, 0.22, 0.8, to if g_ > 0.05 else None)
+        mid = Vector((-0.1, to.y - 0.02, 1.38))
         lamp(key, mid + Vector((-2.4, -1.4, 1.2)), mid, 50 * (1 - 0.5 * g_))
         lamp(rim, mid + Vector((1.2, 2.4, 2.6)), mid, 90)
         lamp(fill, mid + Vector((-1.4, -2.6, 0.0)), mid, 22)
-        F.aim(cam, mid + Vector((mix(-3.5, -2.9, smooth(0, 9.2, T_)), mix(-1.5, -1.25, smooth(0, 9.2, T_)), -0.25)), mid + Vector((0.1, 0.12, 0.08)), 34, mid + Vector((0, -0.2, 0)), 3.4, shake=0.012 * g_, t=t)
+        F.aim(cam, mid + Vector((mix(-3.5, -2.9, smooth(0, 9.2, T_)), mix(-1.5, -1.25, smooth(0, 9.2, T_)), -0.25)), mid + Vector((0.1, 0.16, 0.08)), 38, mid + Vector((0, -0.2, 0)), 3.4, shake=0.012 * g_, t=t)
     elif name in ("fallen", "spirit"):
         giant(t, 1.0, 34, 26)
         set_cracks(GOLD, 3.5 * pulse)
@@ -992,7 +1039,6 @@ def stage(t):
         gone.place(BODY.x, BODY.y, 0.0, (0, -1))
         gone.play("Death01", 99, False)
         gone.face.set(0.5, worry=0.0, shut=True)
-        n_ = 1 if stay is ana else 1
         kx = BODY.x - 0.42
         kneel(stay, 1.0, kx, BODY.y + 0.55, (0.8, -0.25), 1.0, True, t * 0.6, 0.55)
         up = smooth(2.0, 3.4, u) if name == "spirit" else 0.0
@@ -1020,7 +1066,7 @@ def stage(t):
             ghost.open_hand("l", 0.6)
             ghost.face.set(t, worry=0.3, smile=0.8, seed=0.8)
             talk(ghost, t, s_g, 1.2)
-            life.data.color = (0.55, 0.80, 1.0)
+            life.data.color = (0.55, 0.80, 1.0) if G == "Ash" else (1.0, 0.60, 0.75)
             life.location, life.data.energy = Vector((gx + 0.1, gy - 0.35, 1.15)), 26 * k
             motes(t, (gx, gy, 0.1), (gx, gy, 1.3), 0.35 * k, 0.25, 0.7)
             at_ = Vector((kx + 0.12, BODY.y + 0.6, mix(0.70, 0.80, q)))
@@ -1038,7 +1084,7 @@ def stage(t):
         for o in STARS:
             o.hide_render = True
         g_ = smooth(0.2, 4.8, T_)
-        set_cracks(tuple(mix(a, b, smooth(0, 1.5, T_)) for a, b in zip(GREEN, GOLD)), 5 + 26 * g_)
+        set_cracks(tuple(mix(a, b, smooth(0, 1.5, T_)) for a, b in zip(GREEN, GOLD)), 5 + 9 * g_)
         glow.data.color, glow.data.energy = GOLD, 130 + 520 * g_
         sun.data.energy, sun.data.color = 0.8, (0.6, 0.74, 1.0)
         giant(t, 1.0, 12 - 14 * g_, -6 - 14 * g_)
@@ -1060,7 +1106,7 @@ def stage(t):
                 o.location = (p.x + side.x * 0.9 * fell, p.y + side.y * 0.8 * fell - 0.2 * fell, z)
                 o.rotation_euler = (sp * fell, sp * 0.7 * fell, sp + fell)
             dim = smooth(BREAK, BREAK + 2.6, t)
-            set_cracks(GOLD, 30 * (1 - dim) + 0.3)
+            set_cracks(GOLD, 13 * (1 - dim) + 0.3)
             glow.data.energy = 900 * math.exp(-(t - BREAK) * 1.6)
             motes(t, GP + Vector((0, -0.4, 0.3)), GP + Vector((0, -0.4, 2.0)), smooth(BREAK, BREAK + 0.4, t), 0.9, 3.2)
         else:
@@ -1068,7 +1114,7 @@ def stage(t):
         lamp(key, GP + Vector((-2.8, -3.6, 3.4)), GP + Vector((0, 0, 1.8)), 110)
         lamp(rim, GP + Vector((2.2, 1.6, 3.6)), GP + Vector((0, 0, 1.8)), 130)
         if name == "crack":
-            F.aim(cam, GP + Vector((mix(1.5, 1.1, q), mix(-4.9, -4.2, q), 1.05)), GP + Vector((0.15, -0.3, 1.95)), 42, GP + Vector((0, -0.6, 2.0)), 2.4, shake=0.02 * g_, t=t)
+            F.aim(cam, GP + Vector((mix(1.5, 1.1, q), mix(-5.3, -4.6, q), 1.05)), GP + Vector((0.35, -0.3, 2.30)), 35, GP + Vector((0, -0.6, 2.0)), 2.4, shake=0.02 * g_, t=t)
         else:
             stand(stay, t, 0.35, GP.y - 4.5, (0, 1), 0.2)
             F.aim(cam, GP + Vector((1.3, mix(-7.0, -6.6, q), 1.15)), GP + Vector((0.1, 0, 1.25)), 34, GP, 4.0, shake=0.03 * math.exp(-max(0, u - .7) * 2) * (u > .5), t=t)
@@ -1085,18 +1131,18 @@ def stage(t):
         set_cracks(GOLD, 0.25 * (1 - q))
         glow.data.energy = 0
         M_ = p + Vector((0.0, 0.0, 0.085))
-        put_locket(M_ + Vector((0.0, 0.14, 0.0)), 0.30, 0.0, 2.3, (M_ + Vector((-0.42, 0.28, -0.05)), M_ + Vector((0.40, 0.30, -0.05))), 0.02, -1.12)
+        put_locket(M_ + Vector((0.0, 0.14, 0.0)), 0.30, 0.0, 2.75, (M_ + Vector((-0.46, 0.30, -0.06)), M_ + Vector((0.42, 0.34, -0.06))), 0.0, -1.42)
         warm = smooth(0.4, 3.4, u)
         lamp(key, M_ + Vector((-1.6, 1.4, 1.1)), M_, 9 + 26 * warm)
         key.data.color = (1.0, 0.66, 0.36)
         lamp(fill, M_ + Vector((1.2, -1.2, 1.3)), M_, 5)
         fill.data.color = (0.6, 0.72, 1.0)
-        F.aim(cam, M_ + Vector((mix(0.16, 0.04, q), mix(-1.02, -0.90, q), 0.62)), M_ + Vector((-0.06, 0.03, -0.02)), 45, M_, 2.4, t=t)
+        F.aim(cam, M_ + Vector((mix(0.14, 0.02, q), mix(-0.92, -0.80, q), 0.95)), M_ + Vector((-0.10, 0.02, -0.02)), 44, M_, 2.4, t=t)
     elif name in ("bench", "smile", "star"):
         raining = False
         glow.data.energy = 0
         warm = {"bench": 0.35 + 0.35 * lin, "smile": 0.7 + 0.3 * lin, "star": 0.5}[name]
-        sun.data.energy = 2.6 * warm if name != "star" else 0.5
+        sun.data.energy = 6.5 * warm if name != "star" else 0.8
         sun.data.color = (1.0, 0.66, 0.40)
         sun.rotation_euler = Vector((0.62, 0.72, -0.20)).to_track_quat("-Z", "Y").to_euler()   # low, from the south-west, onto their faces
         gx = 0.27 if gone is ash else -0.27
@@ -1116,14 +1162,14 @@ def stage(t):
             talk(stay, t, s_s, 1.4)
             talk(ghost, t, s_g, 1.4)
             motes(t, (gx, SEAT.y, 0.3), (gx, SEAT.y, 1.0), 0.18 * come + 0.82 * go, 0.20 + 0.3 * go, 0.7 + 1.6 * go)
-            life.data.color = (0.55, 0.80, 1.0)
+            life.data.color = (0.55, 0.80, 1.0) if G == "Ash" else (1.0, 0.60, 0.75)
             life.location, life.data.energy = Vector((gx, SEAT.y - 0.35, 0.9)), 9 * come * (1 - go)
             c0 = SEAT + Vector((0, 0, 0.86))
             lamp(key, c0 + Vector((-1.5, -2.0, 1.1)), c0, 18 + 16 * warm)
             key.data.color = (1.0, 0.72, 0.48)
             lamp(rim, c0 + Vector((0.6, 1.9, 1.6)), c0, 34)
             if name == "bench":
-                F.aim(cam, c0 + Vector((mix(0.7, 0.45, q), mix(-4.2, -3.3, q), mix(0.30, 0.22, q))), c0 + Vector((0, 0, mix(0.16, 0.05, q))), 40, c0, 3.2, t=t)
+                F.aim(cam, c0 + Vector((mix(0.7, 0.45, q), mix(-4.0, -3.4, q), mix(-0.30, -0.24, q))), c0 + Vector((0, 0, mix(0.55, 0.36, q))), 32, c0, 3.2, t=t)
             else:
                 F.aim(cam, c0 + Vector((mix(0.25, 0.05, q), mix(-2.35, -2.10, q), 0.14)), c0 + Vector((0, 0, 0.0)), 46, c0 + Vector((0, -0.05, 0)), 2.0, t=t)
         else:
@@ -1149,26 +1195,25 @@ def stage(t):
         sun.data.energy, sun.data.color = 0.45, (0.55, 0.7, 1.0)
         sun.rotation_euler = Vector((0.4, -0.5, -0.8)).to_track_quat("-Z", "Y").to_euler()
         fire.update(t, FP, 1.0, (0.08 * math.sin(t), 0))
+        stay = camp[S]
         sit(stay, t, CX.x - 0.10, 0.12, 0.0, 2, 10 * smooth(0.6, 1.8, u), 10)
         stay.face.set(t, worry=0.6, look=(4, -10), smile=0.8 * smooth(2.0, 3.6, u), seed=0.4)
         talk(stay, t, s_s, 1.4)
         c0 = CX + Vector((-0.06, -1.10, 0.20))
         lamp(key, CX + Vector((1.5, -1.9, 1.2)), CX + Vector((0, -0.2, 0.7)), 26)
         key.data.color = (1.0, 0.60, 0.30)
-        F.aim(cam, c0 + Vector((mix(0.10, 0.02, q), mix(-1.55, -1.35, q), mix(0.34, 0.30, q))), CX + Vector((-0.04, -0.3, 0.55)), 36, c0.lerp(CX + Vector((-0.1, 0, 0.8)), smooth(1.0, 2.2, u)), 3.2, t=t)
+        F.aim(cam, c0 + Vector((mix(0.10, 0.02, q), mix(-2.05, -1.80, q), mix(0.42, 0.38, q))), CX + Vector((0.10, -0.3, 0.50)), 40, c0.lerp(CX + Vector((-0.1, 0, 0.8)), smooth(1.0, 2.2, u)), 3.2, t=t)
         flakes.update(t, (cam.location.x, cam.location.y + 4, 2.5), (0.25, -0.1, -0.5))
 
     # ================================================= both live: his puppets
     elif name in ("plead", "name", "eyes"):
         T_ = t - at("eyes")
         turned = smooth(0.0, 0.9, t - TURN)
-        man.hide(False)
-        gy = HP.y + 1.55
-        man.place(0.0, gy, 0.0, (0, -1), GIANT)
-        man.play("Idle_Loop", t * 0.45)
-        man.turn("spine_01", (1, 0, 0), 26)
-        man.turn("spine_03", (1, 0, 0), 16)
-        man.turn("Head", (1, 0, 0), 14 if name != "name" else 4)
+        gy = HP.y + 1.05
+        kneel(man, 1.0, 0.0, gy, (0, -1), GIANT, True, t * 0.45)
+        man.turn("spine_01", (1, 0, 0), 34)
+        man.turn("spine_03", (1, 0, 0), 10)
+        man.turn("Head", (1, 0, 0), 6 if name != "name" else -18)
         talk(man, t, s_man, 1.6)
         for w, x in ((ana, -0.50), (ash, 0.50)):
             kneel(w, 1.0, x, HP.y - 0.35, (-0.10 * x, -1), 1.0, True, t * 0.6 + x, 0.35)
@@ -1179,8 +1224,8 @@ def stage(t):
                 b.inputs["Emission Color"].default_value = (0.25, 1.0, 0.35, 1)
                 b.inputs["Emission Strength"].default_value = 7.0 * turned
         for sd, w in (("l", ash), ("r", ana)):
-            top = bone(w, "Head", (0.0, 0.10, 0.34))
-            man.reach(sd, top + Vector((0, 0.22, 0.10)), smooth(0.2, 1.8, u) if name == "plead" else 1.0, fingers=(0, -1, -0.25), palm=(0, 0, -1))
+            top = bone(w, "Head", (0.0, 0.06, 0.24))
+            man.reach(sd, top + Vector((0, 0.24, 0.04)), smooth(0.2, 1.8, u) if name == "plead" else 1.0, fingers=(0, -1, -0.25), palm=(0, 0, -1))
             man.open_hand(sd, 0.6)
         ana.turn("Head", (0, 0, 1), 26 * (name == "eyes") * (1 - turned))
         talk(ana, t, s_ana, 1.4)
@@ -1190,10 +1235,10 @@ def stage(t):
         lamp(key, Vector((-2.4, HP.y - 3.2, 2.6)), (0, HP.y, 1.4), 80)
         lamp(fill, Vector((2.4, HP.y - 2.4, 0.9)), c0, 24)
         if name == "plead":
-            F.aim(cam, Vector((mix(1.3, 0.8, q), HP.y - mix(5.6, 4.9, q), 0.62)), Vector((0, HP.y + 0.4, mix(1.55, 1.65, q))), 32, c0, 4.0, t=t)
+            F.aim(cam, Vector((mix(1.3, 0.8, q), HP.y - mix(5.4, 4.7, q), 0.75)), Vector((0, HP.y + 0.4, mix(1.62, 1.66, q))), 27, c0, 4.0, t=t)
         elif name == "name":
             h = bone(man, "Head", (0, -0.4, 0.3))
-            F.aim(cam, Vector((mix(0.75, 0.5, q), h.y - mix(2.7, 2.2, q), 1.25)), h + Vector((0.12, 0, 0.02)), 36, h, 2.6, shake=0.005, t=t)
+            F.aim(cam, Vector((mix(0.75, 0.5, q), h.y - mix(2.7, 2.2, q), h.z - 0.85)), h + Vector((0.12, 0, -0.10)), 36, h, 2.6, shake=0.005, t=t)
         else:
             F.aim(cam, Vector((0.0, c0.y - mix(2.7, 2.25, q), 0.86)), c0 + Vector((0, 0, 0.06)), 40, c0 + Vector((0, 0, 0.1)), 2.4, shake=0.02 * (0 < t - TURN < 0.5), t=t)
     elif name in ("reach", "army"):
@@ -1230,11 +1275,11 @@ def stage(t):
             lamp(key, Vector((-3.4, HP.y - 5.0, 3.6)), (0, HP.y, 1.4), 190)
             lamp(rim, Vector((2.6, HP.y + 4.6, 4.6)), (0, HP.y, 2.0), 300)
             lamp(fill, Vector((3.4, HP.y - 4.2, 1.2)), (0, HP.y, 1.4), 50)
-            F.aim(cam, Vector((mix(0.7, 0.2, q), HP.y - mix(5.6, 7.4, q), mix(0.75, 1.15, q))), Vector((0, HP.y, mix(1.75, 1.95, q))), 30, None, t=t)
+            F.aim(cam, Vector((mix(0.7, 0.2, q), HP.y - mix(5.6, 7.4, q), mix(0.75, 1.15, q))), Vector((0, HP.y, mix(1.95, 2.05, q))), 25, None, t=t)
 
     # ================================================= both die: he is left alone
-    elif name in ("stand", "blow"):
-        T_ = t - at("stand")
+    elif name in ("side", "blow"):
+        T_ = t - at("side")
         k = smooth(BLOW - 1.1, BLOW - 0.45, t)
         dn = smooth(BLOW - 0.22, BLOW, t)
         man.hide(False)
@@ -1247,31 +1292,33 @@ def stage(t):
             man.reach(sd, up_, max(k, dn), pole=(1 if sd == "l" else -1, 0, 0.2))
             man.fist(sd, 60)
         for w, x in ((ana, -0.30), (ash, 0.30)):
-            stand(w, t, x, HP.y - 0.6, (0, -1), x)
+            kneel(w, 1.0, x, HP.y - 0.6, (0, -1), 1.0, True, t * 0.6 + x, 0.3)     # beaten, side by side
+            w.turn("spine_01", (1, 0, 0), 8)
             w.turn("Head", (0, 0, 1), (22 if x < 0 else -22) * (1 - 0.4 * smooth(5.4, 6.2, T_)))
             w.face.set(t, worry=0.8, look=(10 if x < 0 else -10, 0), smile=0.6 * smooth(3.2, 4.4, T_), seed=x + 1, shut=T_ > 6.4)
-        hand = Vector((0, HP.y - 0.58, 0.66))
+        hand = Vector((0, HP.y - 0.74, 0.42))
         ana.reach("l", hand + Vector((-0.03, 0, 0.03)), 1.0, fingers=(0.2, -0.2, -1), palm=(1, 0, 0))
         ash.reach("r", hand + Vector((0.03, 0, 0.03)), 1.0, fingers=(-0.2, -0.2, -1), palm=(-1, 0, 0))
         talk(ana, t, s_ana)
         talk(ash, t, s_ash)
-        c0 = Vector((0, HP.y - 0.6, 1.0))
+        c0 = Vector((0, HP.y - 0.6, 0.72))
         lamp(key, c0 + Vector((-1.9, -2.4, 1.4)), c0, 64)
         lamp(fill, c0 + Vector((2.2, -1.8, 0.2)), c0, 30)
         lamp(rim, c0 + Vector((1.4, 5.2, 3.6)), (0, HP.y + 1.5, 2.2), 240)
         glow.location, glow.data.energy = Vector((0, HP.y + 0.9, 2.6)), 110 * pulse
-        if name == "stand":
+        if name == "side":
             F.aim(cam, c0 + Vector((mix(0.35, 0.1, q), mix(-3.3, -2.9, q), -0.10)), c0 + Vector((0, 0, mix(0.22, 0.26, q))), 38, c0, 2.8, t=t)
         else:
             F.aim(cam, c0 + Vector((0.6, -4.6, -0.55)), Vector((0, HP.y + 0.6, 2.05)), 27, None, shake=0.10 * smooth(BLOW - 0.02, BLOW, t) * math.exp(-max(0, t - BLOW) * 3), t=t)
     elif name == "still":
         glow.data.energy = 0
-        for w, x, r_ in ((ana, -0.62, 1), (ash, 0.62, -1)):
+        for w, x, r_ in ((ana, -0.46, 1), (ash, 0.46, -1)):
             w.hide(False)
             w.place(x, HP.y, 0.0, (0, -1))
             w.play("Death01", 99, False)
             w.face.set(0.5, shut=True)
-        mid = Vector((0.0, HP.y - 0.10, 0.07)) + Vector((0, HANDS_Y, 0))
+        a_, b_ = bone(ana, "upperarm_l"), bone(ash, "upperarm_r")
+        mid = Vector(((a_.x + b_.x) / 2, (a_.y + b_.y) / 2 - 0.26, 0.05))
         ana.reach("l", mid + Vector((-0.065, 0, 0.02)), 1.0, fingers=(1, 0.05, 0.0), palm=(0, 0.1, 1))
         ash.reach("r", mid + Vector((0.075, 0.01, 0.055)), 1.0, fingers=(-1, 0.05, -0.1), palm=(0, 0, -1))
         ash.fist("r", 16)
@@ -1280,7 +1327,7 @@ def stage(t):
         lamp(fill, mid + Vector((1.1, -1.2, 0.9)), mid, 9)
         life.location, life.data.energy = mid + Vector((0, -0.05, 0.35)), 5.0 * (1 - smooth(1.5, 4.5, u))
         motes(t, mid, mid + Vector((0, 0, 0.1)), 0.30 * (1 - smooth(1.5, 4.5, u)), 0.12, 0.9)
-        F.aim(cam, mid + Vector((mix(0.16, 0.06, q), mix(-1.25, -1.45, q), mix(0.55, 0.80, q))), mid + Vector((0, 0.05, 0.03)), 42, mid, 2.6, t=t)
+        F.aim(cam, mid + Vector((mix(0.10, 0.03, q), mix(-0.95, -1.15, q), mix(0.55, 0.80, q))), mid + Vector((0, 0.06, 0.03)), 42, mid, 2.6, t=t)
     elif name in ("keepsake", "alone"):
         giant(t, 1.0, 30 if name == "keepsake" else 34, 26)
         talk(man, t, s_man, 1.2)
@@ -1289,7 +1336,7 @@ def stage(t):
             man.reach("l", c1 + Vector((0.20, 0.22, -0.02)), 1.0, fingers=(-0.75, -0.65, 0.05), palm=(0, -0.25, 1))
             man.fist("l", 12)
             palm = bone(man, "middle_01_l", (0.0, -0.02, 0.12))
-            put_locket(palm + Vector((-0.02, 0.10, 0.17)), 0.32, 0.1, 2.2 * smooth(0.4, 1.8, u), (palm + Vector((-0.12, -0.12, -0.02)), palm + Vector((0.20, -0.02, -0.02))), 0.03, -0.55)
+            put_locket(palm + Vector((-0.02, -0.06, 0.34)), 0.36, 0.1, 2.2 * smooth(0.4, 1.8, u), (palm + Vector((-0.12, -0.12, -0.02)), palm + Vector((0.20, -0.02, -0.02))), 0.03, -0.55)
             lamp(key, palm + Vector((-1.2, -1.5, 1.2)), palm, 34)
             lamp(fill, palm + Vector((1.4, -1.5, 0.5)), palm, 20)
             lamp(rim, GP + Vector((2.0, 1.6, 3.6)), GP + Vector((0, 0, 2)), 150)
@@ -1306,7 +1353,7 @@ def stage(t):
     fwd = cam.rotation_euler.to_matrix() @ Vector((0, 0, -1))
     if raining:
         rain.o.hide_render = False
-        rain.update(t, cp + fwd * 4.5 + Vector((0, 0, 0.5)), (0.9, -0.5, -9.0), 0.030)
+        rain.update(t, cp + fwd * 4.5 + Vector((0, 0, 0.5)), (0.9, -0.5, -9.0), 0.022, keep=lambda x, y, z: (Vector((x, y, z)) - cp).length > 1.7)
     else:
         rain.o.hide_render = True
     fwd.z = 0
@@ -1317,19 +1364,22 @@ def stage(t):
         else:
             flakes.o.hide_render = False
         NEWSTAR.hide_render = name != "star"
-        fire.light.hide_render = name != "two_cups"
+        for o in [fire.light] + [f_[0] for f_ in fire.o + fire.sparks] if name != "two_cups" else []:
+            o.hide_render = True
     for w in CAST:
         F.sync(w)
+    if name in ("fallen", "spirit", "still"):   # the braid is stiff: it would stick out when she bends or lies
+        for o in F.find(ana, "Ana_Braid"):
+            o.hide_render = True
     return name, u
 
 
 BODY = Vector((0.15, 14.0, 0.0))      # where the fallen hero lies
-HANDS_Y = 0.0
 
 # ------------------------------------------------------------------ render
 os.makedirs(A.out, exist_ok=True)
 json.dump({"scene": "hampi_" + FILM, "caption": CAPTION, "end": "white" if FILM == "sacrifice" else "black", "fps": F.FPS, "total": TOTAL, "shots": SHOTS, "lines": LINES,
            "start": {k: v_[0] for k, v_ in START.items()}, "gone": A.gone, "ghost": G if FILM in ("sacrifice", "farewell") else "", "white": GIVE if FILM == "sacrifice" else NEVER,
-           "kneel": KNEEL, "break": BREAK, "blow": BLOW, "turn": TURN, "lightning": LIGHTNING}, open(os.path.join(A.out, "meta.json"), "w"))
+           "impact": at("light", 1.95) if FILM == "sacrifice" else BLOW, "kneel": KNEEL, "break": BREAK, "blow": BLOW, "turn": TURN, "lightning": LIGHTNING}, open(os.path.join(A.out, "meta.json"), "w"))
 if __name__ == "__main__":
     F.render_frames(A, TOTAL, stage, cam, WHO)
