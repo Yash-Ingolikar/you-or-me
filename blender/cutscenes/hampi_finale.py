@@ -108,6 +108,7 @@ T0 = time.time()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 cam = F.setup((int(1280 * A.scale), int(720 * A.scale)), A.samples)
 bpy.context.scene.cycles.max_bounces = 3
+bpy.context.scene.cycles.denoising_prefilter = "FAST"     # a quarter faster, and the picture looks the same
 R = random.Random(12)
 CLIPS = ["Idle_Loop", "Walk_Loop", "Sitting_Idle_Loop", "Death01"]
 GIANT = 2.8                           # his size next to the heroes
@@ -155,11 +156,12 @@ def scarf(ana, r0=0.096, y=-0.115):
         F.carry(ana, o, "spine_03")
 
 
-def belt(a, around, z, tall=0.026, grow=0.012):
+def belt(a, around, z, tall=0.026, grow=0.012, drop=0.0):
     """A clean leather band: the game's belt has a torn edge up close."""
     F.drop(a, a.name.split("Ghost")[0] + "_Belt")
     pts = [v.co for o in around for v in o.data.vertices if abs(v.co.z - z) < 0.03 and abs(v.co.x) < 0.24]
     cy = (min(p.y for p in pts) + max(p.y for p in pts)) / 2
+    z += drop
     rx, ry = max(abs(p.x) for p in pts) + grow, (max(p.y for p in pts) - min(p.y for p in pts)) / 2 + grow
     prof = [(1.0, -tall), (1.05, -tall * 0.8), (1.05, tall * 0.8), (1.0, tall), (0.94, tall), (0.94, -tall), (1.0, -tall)]
     o = F._lathe(a.name + "Belt", prof, F.mat(a.name + "Leather", (0.13, 0.06, 0.03), 0.45, bump=0.2, bump_scale=60), rx, ry, 56)
@@ -193,7 +195,22 @@ def dress_ash(a):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0.772 and abs(f.calc_center_median().x) < 0.24], context="FACES")
     bm.to_mesh(me)
     bm.free()
-    belt(a, F.find(a, "Ash_Plate") + F.find(a, "Ash_Tunic"), 0.785)
+    me = F.find(a, "Ash_Chinos")[0].data        # the trousers go over the hips, with nothing showing through
+    nrm = [v.normal.copy() for v in me.vertices]
+    for v, n in zip(me.vertices, nrm):
+        v.co += n * 0.010 * smooth(0.56, 0.66, v.co.z)
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=12)
+    bm.to_mesh(me)
+    bm.free()
+    me = next(o for o in a.meshes if o.name.startswith("SuperHero")).data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if 0.55 < f.calc_center_median().z < 0.77 and abs(f.calc_center_median().x) < 0.24], context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+    belt(a, F.find(a, "Ash_Plate") + F.find(a, "Ash_Tunic"), 0.785, 0.030, 0.014, -0.018)
     navy = F.mat(a.name + "Collar", (0.07, 0.10, 0.22), 0.8, bump=0.2, bump_scale=60)
     F.neck_wrap(a, a.name + "Collar1", navy, 0.112, -0.012, 0.022, 0.030, "spine_03", 0.06, 4, -0.002, 1.16, 1.0)
     F.neck_wrap(a, a.name + "Collar2", navy, 0.092, 0.018, 0.016, 0.022, "neck_01", 0.06, 6, 0.0, 1.10, 1.0)
@@ -622,11 +639,11 @@ if DAWN:
     F.tube(bm, [(-0.95 + i * 0.19, 0.20 + 0.02 * math.sin(i), 0.23) for i in range(11)], [0.17 + 0.012 * math.sin(i * 1.7) for i in range(11)], 14)
     F.obj("CampLog", bm, woodm, True, CX)
     stonem = F.mat("CampStone", (0.24, 0.23, 0.24), 0.95, bump=0.5, bump_scale=8, vary=0.25)
-    FP = CX + Vector((0.95, -0.75, 0.04))
+    FP = CX + Vector((0.80, -0.70, 0.04))
     for i in range(10):
         a = i / 10 * math.tau
         F.rock(f"CampRing{i}", i + 3, (0.10, 0.085, 0.075), stonem, 2, 0.3, False, FP + Vector((math.cos(a) * 0.38, math.sin(a) * 0.38, 0.02)))
-    fire = F.Fire("LastFire", 0.36, 26, 2, 95)
+    fire = F.Fire("LastFire", 0.29, 26, 2, 95)
     steel = F.mat("Steel", (0.6, 0.6, 0.62), 0.28, 1.0)
     chai = F.mat("Chai", (0.42, 0.20, 0.08), 0.3)
     slab = F.rock("CampTable", 5, (0.42, 0.26, 0.11), stonem, 4, 0.12, False, CX + Vector((-0.05, -1.05, 0.03)))
@@ -815,7 +832,7 @@ def stage(t):
         o.hide_render = True
     for b in (KD, BD, XD):
         b.update(t)
-        if t - b.t0 > 1.6:            # dust settles into the wet and is gone
+        if t - b.t0 > 1.6 or (b is XD and name == "still"):   # dust settles into the wet and is gone; the quiet shot starts clean
             for o in b.o:
                 o.hide_render = True
     ana.face.set(t, worry=0.9, seed=0.0)
@@ -1117,6 +1134,7 @@ def stage(t):
             F.aim(cam, GP + Vector((mix(1.5, 1.1, q), mix(-5.3, -4.6, q), 1.05)), GP + Vector((0.35, -0.3, 2.30)), 35, GP + Vector((0, -0.6, 2.0)), 2.4, shake=0.02 * g_, t=t)
         else:
             stand(stay, t, 0.35, GP.y - 4.5, (0, 1), 0.2)
+            stand(ghost, t, -0.32, GP.y - 4.4, (0.1, 1), 0.9)
             F.aim(cam, GP + Vector((1.3, mix(-7.0, -6.6, q), 1.15)), GP + Vector((0.1, 0, 1.25)), 34, GP, 4.0, shake=0.03 * math.exp(-max(0, u - .7) * 2) * (u > .5), t=t)
     elif name == "rest":
         # the locket on the wet stone, open: her picture, and the first light
@@ -1378,7 +1396,7 @@ BODY = Vector((0.15, 14.0, 0.0))      # where the fallen hero lies
 
 # ------------------------------------------------------------------ render
 os.makedirs(A.out, exist_ok=True)
-json.dump({"scene": "hampi_" + FILM, "caption": CAPTION, "end": "white" if FILM == "sacrifice" else "black", "fps": F.FPS, "total": TOTAL, "shots": SHOTS, "lines": LINES,
+json.dump({"scene": "hampi_finale", "film": FILM, "caption": CAPTION, "end": "white" if FILM == "sacrifice" else "black", "fps": F.FPS, "total": TOTAL, "shots": SHOTS, "lines": LINES,
            "start": {k: v_[0] for k, v_ in START.items()}, "gone": A.gone, "ghost": G if FILM in ("sacrifice", "farewell") else "", "white": GIVE if FILM == "sacrifice" else NEVER,
            "impact": at("light", 1.95) if FILM == "sacrifice" else BLOW, "kneel": KNEEL, "break": BREAK, "blow": BLOW, "turn": TURN, "lightning": LIGHTNING}, open(os.path.join(A.out, "meta.json"), "w"))
 if __name__ == "__main__":
