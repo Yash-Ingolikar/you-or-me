@@ -663,13 +663,13 @@ def stage(t):
         F.sky((0.05, 0.06, 0.10), 0.6)
         F.set_fog((0.1, 0.2, 0.15), 0.0, 5)
         away = smooth(SLIP, SLIP + 0.5, t) * (1 - smooth(CATCH - 0.55, CATCH, t))
-        gap = 0.36 + 0.34 * away
+        gap = 0.29 + 0.41 * away
         fly(a, t, -gap, 0.0, "l", 1 + away)
         fly(b, t, gap, 1.7, "r", 1 + away)
         mid = (a.head("upperarm_l") + b.head("upperarm_r")) / 2 + Vector((0, -0.16, 0.10 - 0.02 * math.sin(t * 2)))
         tug = away * 0.06
-        a.reach("l", mid + Vector((-0.045 - tug, 0, 0)), 1.0, fingers=(1, -.15, .1), palm=(0, 0, -1))
-        b.reach("r", mid + Vector((0.045 + tug, 0, 0.022)), 1.0, fingers=(-1, -.15, -.05), palm=(0, 0, -1))
+        a.reach("l", mid + Vector((-0.030 - tug, 0, 0)), 1.0, fingers=(1, -.15, .1), palm=(0, 0, -1))
+        b.reach("r", mid + Vector((0.030 + tug, 0, 0.020)), 1.0, fingers=(-1, -.15, -.05), palm=(0, 0, -1))
         if away > 0.1:
             a.open_hand("l", away)
             b.open_hand("r", away)
