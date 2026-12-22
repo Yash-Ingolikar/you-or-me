@@ -195,7 +195,15 @@ var shot_aim := Vector2.ZERO  # --shot-aim: hold the aim still, for a picture
 var cool := 0.0
 var sfx: Sfx
 var gore := true               # G: blood for turned humans, or curse dust for everyone
-var left_behind := "stones"    # from Hampi on Ash has 5 weapons for 4 slots: this one stays at the Manali campfire
+var benched: Array = []        # build 17: weapons you left at a campfire (4 slots; from Hampi Ash owns 5)
+var pick_sig := ""             # the campfire weapon pick on screen (rebuilt only when it changes)
+var paused := false            # Esc: the game stops (both PCs when you play together)
+static var to_title := false   # Main menu: the scene reloads and shows the title again
+var loot_views: Array = []     # the boss's glowing weapon drops
+var choice_cam := 0.0          # the final choice: how far the camera has moved in
+var beat_t := 0.0
+var choice_light: OmniLight3D
+var vrole := ""                # a villain ending: which of his moves this PC has (attack / move / both)
 var weather: GPUParticles3D    # Manali snow, Hampi's storm rain
 var weather_kind := ""
 var lightning: DirectionalLight3D
@@ -317,7 +325,13 @@ func _ready() -> void:
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
 	hud.choose_pressed.connect(_choose)
-	net.status_changed.connect(func(t): hud.lobby_status.text = t; _auto_code())
+	hud.resume_pressed.connect(func(): _pause(false))
+	hud.menu_pressed.connect(_main_menu)
+	hud.quit_pressed.connect(func(): get_tree().quit())
+	hud.room_pressed.connect(func(): hud.show_room(true); hud.show_pause(false, ""))
+	hud.room_closed.connect(func(): hud.show_room(false); if paused: hud.show_pause(true, _pause_note()))
+	hud.loadout_toggled.connect(_toggle_weapon)
+	net.status_changed.connect(func(t): hud.lobby_status.text = t; hud.set_room_code(net.code if net.is_host else ""); _auto_code())
 	_update_slots()
 	net.partner_connected.connect(_on_partner)
 	music = Music.new()
@@ -328,7 +342,8 @@ func _ready() -> void:
 	add_child(sfx)
 	saved = Save.read()
 	music.set_muted(saved.mute)
-	title_on = OS.get_cmdline_user_args().is_empty() or "--title" in OS.get_cmdline_user_args()
+	title_on = to_title or OS.get_cmdline_user_args().is_empty() or "--title" in OS.get_cmdline_user_args()
+	to_title = false
 	if title_on:
 		hud.build_title(saved.furthest, Combat.LEVELS.map(func(lv): return lv.name))
 		hud.start_pressed.connect(_start_from_title)
@@ -362,9 +377,14 @@ func _ready() -> void:
 			Engine.time_scale = float(arg.trim_prefix("--speed="))
 		elif arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
-	if not title_on:
-		_say("Stage 1: %s" % combat.stages[0].name, 3.0)
-		_story_intro(arena_level)
+	if title_on:
+		return
+	if "--pause" in OS.get_cmdline_user_args():  # test hook: open the pause menu
+		_pause(true)
+	if "--room" in OS.get_cmdline_user_args():  # test hook: open the room screen
+		hud.show_room(true)
+	_say("Stage 1: %s" % combat.stages[0].name, 3.0)
+	_story_intro(arena_level)
 
 
 ## Play solo from the title screen, at the level picked there.
@@ -404,6 +424,8 @@ func other() -> int:
 
 
 func _on_partner() -> void:
+	hud.show_room(false)
+	_pause(false)
 	var pick: int = hud.title_pick
 	var from_title := title_on
 	_leave_title()
@@ -476,6 +498,14 @@ func _apply_act(i: int, kind: String, dir: Vector2) -> void:
 	if go >= 0:
 		_go_level(go)
 		return
+	if kind == "dev_trap":  # the injured chapter: Manali stage 2, the cave trap springs in its first wave
+		if arena_level != 2:
+			_go_level(2)
+		combat.dev("stage2")
+		return
+	if kind.begins_with("vpow_"):  # a villain ending: one of his moves (Ana's player: charge, puppets, skin)
+		combat.villain_power(kind.trim_prefix("vpow_"), dir)
+		return
 	if kind.begins_with("pz"):  # Ana's puzzle: an arrow key (0 up, 1 right, 2 down, 3 left)
 		combat.puzzle_key(i, int(kind.substr(2)))
 		return
@@ -527,13 +557,15 @@ func _process(delta: float) -> void:
 	if title_on:  # the title screen: the camera drifts slowly around the scene, nothing else moves
 		cam_yaw += delta * 0.05
 		sim_acc = 0.0
+	elif _frozen():
+		pass
 	elif not camp_on and snap.size() > 40 and snap[0] == "villain":
 		_villain_frame(delta)  # a villain ending: the players are him, the game plays the heroes
 	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
 	if not is_client():
-		if not title_on:
+		if not title_on and not _frozen():
 			sim_acc += delta
 		while sim_acc >= SIM_DT:
 			sim_acc -= SIM_DT
@@ -567,7 +599,7 @@ func _process(delta: float) -> void:
 		_ensure_arena(int(snap[31]))
 	if camp_on:
 		_camp_frame(delta)
-	else:
+	elif choice_cam <= 0.0:
 		_camera(delta)
 	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
 	music.play(_music_scene())
@@ -661,7 +693,8 @@ func _local_hero(delta: float) -> void:
 		dir = Vector3.ZERO
 		fire = false
 	if _down(i) or (snap.size() and snap[0] != "fight"):
-		dir = Vector3.ZERO
+		if not (snap.size() and snap[0] == "loot" and not _down(i)):  # after the boss: walk to your weapon
+			dir = Vector3.ZERO
 		fire = false
 	if i == Combat.ANA and snap.size() > 22 and bool(snap[22]):
 		dir = Vector3.ZERO  # inside the diamond shell
@@ -859,6 +892,10 @@ func _ai(i: int) -> Dictionary:
 			out.power = 0 if crowd >= 3 else (1 if best > 4.0 and best < 11.0 else -1)
 		else:
 			out.power = 1 if hurt and me_p.distance_to(mate_p) < 3.0 else (0 if crowd >= 2 or best < 7.0 else -1)
+	var lt: Array = snap[41] if snap.size() > 41 and snap[41] is Array else []
+	if snap.size() and snap[0] == "loot" and i < lt.size() and not bool(lt[i][3]):
+		goal = Vector2(lt[i][1], lt[i][2])
+		keep = 0.3
 	if me_p.distance_to(goal) > keep:
 		var d2 := (goal - me_p).normalized()
 		out.move = Vector3(d2.x, 0, d2.y)
@@ -1216,24 +1253,57 @@ func _fx(ev: Array) -> void:
 			hud.show_story("Together again", "The ice cracks, and %s is free." % NAMES[ev[1]], 4.0)
 			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(0.8, 0.95, 1.2), 40, 0.7)
 		"choice":
-			hud.show_story("You or Me?", "He is on his knees. One life can end this, and it will cost one.", 4.0)
+			choice_cam = 0.0
+			beat_t = 1.5
 		"picked":
-			_say("%s has locked an answer" % NAMES[ev[1]], 2.5)
+			pass  # the two little lights on the choice screen say who has chosen (never what)
 		"picks":
-			_say("Ash chose: %s     Ana chose: %s" % [Combat.PICKS[ev[1]], Combat.PICKS[ev[2]]], 5.0)
-		"sacrifice":
+			hud.show_reveal(int(ev[1]), int(ev[2]))
+		"sacrifice":  # after the answers have been on screen
 			var si: int = ev[1]
-			if si == Combat.ASH:
-				hud.show_story("He stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
-			else:
-				hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
-			_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+				if si == Combat.ASH:
+					hud.show_story("He stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
+				else:
+					hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
+				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0))
 		"mismatch":
-			hud.show_story("Picked different answers", "You did not choose the same. The masked man gets up, laughing.", 5.0)
+			pass  # the reveal says it; the villain card follows
 		"villain":
 			var g: String = str(ev[1])
-			var how := "Ash's PC walks him (WASD), Ana's PC hurls boulders (click)." if net.online else "WASD walks him, click hurls boulders."
-			hud.show_story("Now you are him", "%s.\n%s" % [GOAL_TEXT.get(g, ""), how], 7.0)
+			var how := "WASD walks him. Left click hurls a boulder, right click slams the ground. R stone charge, F puppet call, B stone skin."
+			if net.online:
+				how = ("You are his hands: aim with the mouse, left click hurls a boulder, right click slams. Ana's player walks him." if me() == Combat.ASH
+					else "You are his legs: WASD walks him. R stone charge, F puppet call, B stone skin. Ash's player throws.")
+			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+				hud.show_story("Now you are him", "%s.\n%s" % [GOAL_TEXT.get(g, ""), how], 8.0))
+		"loot":
+			hud.show_story("Something glows where he fell", "New weapons for the road ahead. Walk over yours to pick it up.", 6.0)
+		"looted":
+			var lh: int = ev[1]
+			_say("%s picked up the %s" % [NAMES[lh], WEAPON_NAMES.get(ev[2], ev[2])], 2.5)
+			_puff(heroes[lh].position + Vector3(0, 1.0, 0), COLORS[lh].lightened(0.5), 40, 0.8)
+		"vslam":
+			_puff(Vector3(ev[1], 0.2, ev[2]), Color(0.7, 0.66, 0.6), 60, 0.9)
+			var ring := _fx_plane(3.0, Color(0.75, 0.7, 0.6, 0.9), Color.WHITE)
+			add_child(ring)
+			ring.position = Vector3(ev[1], 0.08, ev[2])
+			var tw := create_tween()
+			tw.tween_property(ring, "scale", Vector3(ev[3], 1, ev[3]), 0.3).from(Vector3(0.5, 1, 0.5))
+			tw.tween_callback(ring.queue_free)
+			shake = maxf(shake, 0.35)
+		"vcharge":
+			var cv: Dictionary = enemy_views.get(ev[1], {})
+			if not cv.is_empty():
+				_puff(cv.node.position + Vector3(0, 0.3, 0), Color(0.7, 0.66, 0.6), 30, 0.6)
+		"vpuppets":
+			var pv: Dictionary = enemy_views.get(ev[1], {})
+			if not pv.is_empty():
+				_puff(pv.node.position + Vector3(0, 1.5, 0), Color(0.6, 1.0, 0.5), 50, 0.9)
+		"vskin":
+			var sv: Dictionary = enemy_views.get(ev[1], {})
+			if not sv.is_empty():
+				_puff(sv.node.position + Vector3(0, 2.0, 0), Color(0.85, 0.8, 0.7), 50, 0.9)
 		"splash":
 			if shot_views.has(ev[1]):
 				shot_views[ev[1]].node.queue_free()
@@ -1725,7 +1795,11 @@ func _build_aim() -> void:
 	aim.line = line
 	aim.shock = _marker(Color(0.45, 0.9, 1.0, 0.16), 0.7, 0.0)  # the shock's reach when nothing is in it
 	aim.shock.scale = Vector3(Combat.WEAPONS.shock.range, 1, Combat.WEAPONS.shock.range)
-	for k in ["cone", "ring", "heal", "revive", "line", "pull", "shock"]:
+	aim.fire = _marker(Color(1.0, 0.5, 0.15, 0.3), Combat.WEAPONS.fire.arc, 0.0)  # the flame's reach
+	aim.fire.scale = Vector3(Combat.WEAPONS.fire.reach, 1, Combat.WEAPONS.fire.reach)
+	aim.blast = _marker(Color(1.0, 0.6, 0.2, 0.75), -1.0, 0.1)  # where the rocket bursts, and how wide
+	aim.blast.scale = Vector3(Combat.WEAPONS.rocket.explode, 1, Combat.WEAPONS.rocket.explode)
+	for k in ["cone", "ring", "heal", "revive", "line", "pull", "shock", "fire", "blast"]:
 		add_child(aim[k])
 		aim[k].visible = false
 	for k in 4:
@@ -1751,7 +1825,7 @@ func _draw_aim() -> void:
 	im.clear_surfaces()
 	aim.cone.visible = alive and w == "stick"
 	aim.ring.visible = alive and w == "stones"
-	aim.line.visible = alive and w != "stick"
+	aim.line.visible = alive and w != "stick" and w != "fire"
 	if aim.cone.visible:
 		aim.cone.position = h.position + Vector3(0, 0.06, 0)
 		aim.cone.rotation.y = atan2(dir.x, dir.y)
@@ -1779,6 +1853,10 @@ func _draw_aim() -> void:
 	for t in aim_targets:
 		t.visible = false
 	aim.shock.visible = false
+	aim.fire.visible = false
+	aim.blast.visible = false
+	if alive and w in ["fire", "ice", "rocket", "gun"]:
+		_draw_aim_hampi(w, hp, dir, im, h)
 	if w == "laser" and alive:  # a red sight line to its range; rings under the (up to 3) enemies it will go through
 		var lw: Dictionary = Combat.WEAPONS.laser
 		var hits := []
@@ -1850,6 +1928,68 @@ func _draw_aim() -> void:
 	if aim.revive.visible:
 		aim.revive.position = heroes[Combat.ASH].position + Vector3(0, 0.05, 0)
 		aim.revive.set_instance_shader_parameter("fill", maxf(0.02, float(snap[7])))
+
+
+## Manali and Hampi weapons (build 17): the flame's cone, the ice fan, the rocket's burst, the gun's spray.
+func _draw_aim_hampi(w: String, hp: Vector2, dir: Vector2, im: ImmediateMesh, h: Node3D) -> void:
+	var wd: Dictionary = Combat.WEAPONS[w]
+	match w:
+		"fire":  # the cone it burns, brighter when someone is in it; rings on who will catch fire
+			aim.fire.visible = true
+			aim.fire.position = h.position + Vector3(0, 0.06, 0)
+			aim.fire.rotation.y = atan2(dir.x, dir.y)
+			var n := 0
+			for v in enemy_views.values():
+				var to: Vector2 = v.pos - hp
+				if n < aim_targets.size() and to.length() < wd.reach + Combat.KINDS[v.kind].radius and (to.length() < 0.6 or to.normalized().dot(dir) > wd.arc):
+					_target_ring(n, v.pos, Combat.KINDS[v.kind].radius, Color(1.0, 0.55, 0.15, 0.9))
+					n += 1
+			aim.fire.set_instance_shader_parameter("color", Color(1.0, 0.45, 0.1, 0.55) if n > 0 else Color(1.0, 0.7, 0.4, 0.25))
+		"ice":  # three shards fan out; each line ends on the first enemy it meets
+			var n := 0
+			for k in int(wd.fan):
+				var d2 := dir.rotated((k - (wd.fan - 1) / 2.0) * wd.spread)
+				var hit := _first_along(hp, d2, wd.range)
+				_ribbon(im, PackedVector3Array([Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6),
+					Vector3(hp.x + d2.x * hit[0], 0.07, hp.y + d2.y * hit[0])]), d2, 0.045, 0.9, Color(0.6, 0.9, 1.0))
+				if not hit[1].is_empty() and n < aim_targets.size():
+					_target_ring(n, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(0.6, 0.9, 1.0, 0.9))
+					n += 1
+		"rocket":  # flies straight; bursts on the first enemy (or at the end), the ring shows the blast
+			var hit := _first_along(hp, dir, wd.range)
+			var end: Vector2 = hp + dir * float(hit[0])
+			_ribbon(im, PackedVector3Array([Vector3(hp.x + dir.x * 0.6, 0.07, hp.y + dir.y * 0.6), Vector3(end.x, 0.07, end.y)]), dir, 0.05, 0.8,
+				Color(1.0, 0.6, 0.25))
+			aim.blast.visible = true
+			aim.blast.position = Vector3(end.x, 0.07, end.y)
+			var n := 0
+			for v in enemy_views.values():
+				if n < aim_targets.size() and v.pos.distance_to(end) < wd.explode + Combat.KINDS[v.kind].radius:
+					_target_ring(n, v.pos, Combat.KINDS[v.kind].radius, Color(1.0, 0.6, 0.25, 0.85))
+					n += 1
+		"gun":  # a stream of light; the faint edges are how far it sprays
+			var hit := _first_along(hp, dir, wd.range)
+			_ribbon(im, PackedVector3Array([Vector3(hp.x + dir.x * 0.6, 0.07, hp.y + dir.y * 0.6),
+				Vector3(hp.x + dir.x * hit[0], 0.07, hp.y + dir.y * hit[0])]), dir, 0.035, 0.85, Color(1.0, 0.95, 0.55))
+			for sgn in [-1.0, 1.0]:
+				var d2 := dir.rotated(sgn * wd.jitter)
+				_ribbon(im, PackedVector3Array([Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6),
+					Vector3(hp.x + d2.x * wd.range, 0.07, hp.y + d2.y * wd.range)]), d2, 0.015, 0.3, Color(1.0, 0.95, 0.55))
+			if not hit[1].is_empty():
+				_target_ring(0, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(1.0, 0.95, 0.55, 0.9))
+
+
+## The first enemy along a line from p: [distance (the full range if none), its view or {}].
+func _first_along(p: Vector2, dir: Vector2, reach: float) -> Array:
+	var best := reach
+	var who: Dictionary = {}
+	for v in enemy_views.values():
+		var to: Vector2 = v.pos - p
+		var along := to.dot(dir)
+		if along > 0.0 and along < best and absf(to.cross(dir)) < Combat.KINDS[v.kind].radius + 0.3:
+			best = along
+			who = v
+	return [best, who]
 
 
 ## Healing (link, rising + signs, numbers) and the power zones on the ground.
@@ -2222,6 +2362,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if st == "choice" and n < Combat.PICKS.size():
 			_choose(n)
 			return
+		if st == "villain" and n < 4:
+			return
 		if camp_on and _camp_pick(n):
 			return
 	if event.keycode in [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT] and me() == Combat.ANA and snap.size() > 33 \
@@ -2256,12 +2398,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			Save.set_mute(music.muted)
 			_say("Music off" if music.muted else "Music on", 1.5)
 		KEY_B:
-			if _bond_ready(me()):
+			if st == "villain":
+				_villain_key("skin")
+			elif _bond_ready(me()):
 				_send_act("bond")
 			else:
 				_say("Bond power: when %s is under 20%% health, once per level" % NAMES[other()], 2.0)
-		KEY_R: _use_power(0, aim_vec)
-		KEY_F: _use_power(1, aim_vec)
+		KEY_R, KEY_F:
+			if st == "villain":
+				_villain_key("charge" if event.keycode == KEY_R else "puppets")
+			else:
+				_use_power(0 if event.keycode == KEY_R else 1, aim_vec)
 		KEY_F1: set_quality("high" if quality == "low" else "low")
 		KEY_F3: hud.toggle_dev()
 		KEY_V:
@@ -2270,7 +2417,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F2:
 			curse = fmod(curse + 0.5, 1.5)
 			Look.apply(Look.at(Look.PLACES[arena_level], curse), env, sun, lamp_mats)
-		KEY_ESCAPE: get_tree().quit()
+		KEY_ESCAPE:
+			if hud.room.visible:
+				hud.show_room(false)
+				if paused:
+					hud.show_pause(true, _pause_note())
+			elif not title_on:
+				_pause(not paused)
 
 
 # ---------------------------------------------------------------- campfire (between levels)
@@ -2660,6 +2813,9 @@ func _exit_camp() -> void:
 	hold_on = false
 	cam.fov = 50.0
 	hud.show_loadout("")
+	hud.show_weapon_pick([], [], [], WEAPON_NAMES, me(), "")
+	pick_sig = ""
+	_update_slots()
 	curse = -1.0  # _draw_stage puts the park's look back
 	hud.set_camp(false)
 	partner_target = {}
@@ -2733,15 +2889,16 @@ func _camp_frame(delta: float) -> void:
 		lines_t += delta
 		_draw_lines()
 	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
-	var all_next: Array = ALL_WEAPONS[me()].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= next_l)
-	if all_next.size() > SLOTS:  # Ash's weapon pick before Hampi: 5 weapons, 4 slots
-		var keys := []
-		for k in all_next.size():
-			keys.append("%d %s%s" % [k + 1, WEAPON_NAMES[all_next[k]], "  (stays here)" if all_next[k] == left_behind else ""])
-		hud.show_loadout("Pick your 4 weapons for %s: press 1-%d to leave one behind\n%s" % [Combat.LEVELS[next_l].name, all_next.size(),
-			"     ".join(keys)])
-	else:
-		hud.show_loadout("")
+	var all_next := _camp_weapons()
+	if all_next.size() > SLOTS and all_next.filter(func(x): return x in benched).is_empty():
+		benched.append("stones")  # 5 weapons, 4 slots: the stones stay unless you pick another
+	var taking := all_next.filter(func(x): return not (x in benched))
+	var fresh := all_next.filter(func(x): return Combat.WEAPONS[x].get("level", 0) == next_l and next_l > arena_level)
+	var sig := "%s|%s|%s" % [all_next, taking, next_l]
+	if sig != pick_sig:
+		pick_sig = sig
+		hud.show_weapon_pick(all_next, taking, fresh, WEAPON_NAMES, me(), "%s's weapons for %s   ·   click or press 1-%d to take or leave one   ·   %d / %d slots" % [
+			NAMES[me()], Combat.LEVELS[next_l].name, all_next.size(), taking.size(), SLOTS])
 	if lit >= Combat.LANTERNS:
 		hud.set_camp(true, "Enter: on to %s" % Combat.LEVELS[next_l].name)
 	else:
@@ -3042,10 +3199,11 @@ static func _flat(v: Vector3) -> Vector2:
 ## The weapons a hero has on this level (the lab's tech only from Mumbai on).
 func _weapons(i: int, l := -1) -> Array:
 	var lv := arena_level if l < 0 else l
-	var ws: Array = ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= lv)
-	if ws.size() > SLOTS:  # 4 slots: one stays behind (picked at the campfire; the stones if none was picked)
-		ws.erase(left_behind if left_behind in ws else "stones")
-	return ws
+	var all: Array = ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= lv)
+	var ws: Array = all.filter(func(w): return i != me() or not (w in benched))  # your campfire pick
+	while ws.size() > SLOTS:  # 4 slots: the oldest goes first (the stones) if nothing was left at the fire
+		ws.remove_at(1 if i == Combat.ASH else 0)
+	return ws if not ws.is_empty() else [all[0]]
 
 
 ## The computer's weapon: the stick up close (Ash), otherwise its best ranged one (fire only when in reach).
@@ -3153,6 +3311,8 @@ func _spirit() -> int:
 ## The final choice: 1-4 or a button. Each player answers in secret; solo, it counts for you both.
 func _choose(pick: int) -> void:
 	if snap.size() > 35 and snap[0] == "choice" and not bool(snap[35][me()]):
+		hud.mark_pick(pick)
+		sfx.play("pz_lock", null, 0.8)
 		_send_act("pick%d" % pick)
 
 
@@ -3171,15 +3331,35 @@ func _phrase(i: int, k: int) -> void:
 	sfx.play("pickup", heroes[i].position, 1.3)
 
 
-## At the campfire before Hampi, Ash picks which of his 5 weapons stays behind (keys 1-5).
+## The campfire weapon pick: 1-5 (or a click) takes a weapon along or leaves it at the fire. 4 slots, at least 1.
 func _camp_pick(n: int) -> bool:
-	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
-	var all_next: Array = ALL_WEAPONS[me()].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= next_l)
-	if all_next.size() <= SLOTS or n >= all_next.size():
+	var all_next := _camp_weapons()
+	if n >= all_next.size():
 		return false
-	left_behind = all_next[n]
-	_say("%s stays at the campfire" % WEAPON_NAMES[left_behind], 2.0)
+	_toggle_weapon(all_next[n])
 	return true
+
+
+func _camp_weapons() -> Array:
+	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
+	return ALL_WEAPONS[me()].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= next_l)
+
+
+func _toggle_weapon(w: String) -> void:
+	if not camp_on:
+		return
+	var all_next := _camp_weapons()
+	var taking := all_next.filter(func(x): return not (x in benched))
+	if w in benched:
+		if taking.size() >= SLOTS:
+			_say("4 slots: leave one first", 1.8)
+			return
+		benched.erase(w)
+	elif taking.size() > 1:
+		benched.append(w)
+	_say("%s %s" % [WEAPON_NAMES[w], "stays at the campfire" if w in benched else "comes along"], 1.6)
+	sfx.play("pickup", null, 0.9 if w in benched else 1.2)
+	pick_sig = ""
 
 
 func _villain_view() -> Dictionary:
@@ -3209,31 +3389,238 @@ func _villain_frame(delta: float) -> void:
 		else:
 			a.set_base("Idle")
 		a.process(delta)
+	var role := "both" if not net.online else ("attack" if me() == Combat.ASH else "move")
+	if role != vrole:
+		vrole = role
+		hud.set_villain_slots(role)
+	var vs: Array = snap[37]
+	if vs.size() > 4:
+		hud.update_villain(vs[4])
 	vfire_cd = maxf(0.0, vfire_cd - delta)
 	var move := Vector2.ZERO
 	var fire := false
+	var slam := false
 	var at := Vector2.ZERO
-	var vs: Array = snap[37]
-	if autoplay or not get_window().has_focus():  # test runs: walk to the goal, throw at the nearest hero
+	var keys: Array = []
+	if autoplay or not get_window().has_focus():  # test runs: walk to the goal, throw at the nearest hero, use his moves
 		var near := Vector2(hp[0], hp[1]) if _down(Combat.ANA) or (not _down(Combat.ASH) and vpos.distance_to(Vector2(hp[0], hp[1])) < vpos.distance_to(Vector2(hp[2], hp[3]))) else Vector2(hp[2], hp[3])
 		var goal: Vector2 = Combat.POTION_AT if not vs.is_empty() and vs[1] == "potion" else near
 		if vpos.distance_to(goal) > 0.8:
 			move = (goal - vpos).normalized()
 		fire = vpos.distance_to(near) < 13.0
 		at = near
+		slam = vpos.distance_to(near) < 4.0
+		if vpos.distance_to(near) < 8.0 and vpos.distance_to(near) > 4.0:
+			keys.append("charge")
+		keys.append("puppets")
+		if vs.size() > 3 and float(vs[3]) < 0.6:
+			keys.append("skin")
 	elif not hud.code_edit.has_focus():
 		var d3 := Vector3(float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)), 0,
 			float(Input.is_key_pressed(KEY_S)) - float(Input.is_key_pressed(KEY_W))).rotated(Vector3.UP, cam_yaw)
 		move = Vector2(d3.x, d3.z)
 		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui()
+		slam = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _over_ui()
 		at = _mouse_ground()
+	if role == "attack":
+		move = Vector2.ZERO
+		keys.clear()
+	elif role == "move":
+		fire = false
+		slam = false
 	if not is_client():
-		combat.villain_move(move)
-		if fire and not net.online:
-			combat.villain_fire(at)
-	elif fire and vfire_cd <= 0.0:
-		vfire_cd = 0.3
-		_send_act("vfire", at)
+		if role != "attack":
+			combat.villain_move(move)
+		if fire:
+			combat.villain_power("hurl", at)
+		if slam:
+			combat.villain_power("slam")
+		for k in keys:
+			combat.villain_power(k)
+	else:
+		_vmove.rpc_id(1, move.x, move.y)
+		for k in keys:
+			_villain_key(k)
+
+
+## His legs' moves (R charge, F puppets, B stone skin): this PC's if it walks him (or plays him alone).
+func _villain_key(k: String) -> void:
+	if vrole == "attack":
+		_say("Your partner has his R, F and B moves. You throw (mouse)", 2.0)
+		return
+	if is_client():
+		if vfire_cd <= 0.0:
+			vfire_cd = 0.2
+			_send_act("vpow_" + k)
+	else:
+		combat.villain_power(k)
+
+
+@rpc("any_peer", "unreliable_ordered")
+func _vmove(dx: float, dz: float) -> void:
+	if not is_client():
+		combat.villain_move(Vector2(dx, dz))
+
+
+# ---------------------------------------------------------------- build 17: pause, main menu
+
+func _frozen() -> bool:
+	return paused or (hud.room.visible and not net.online)
+
+
+func _pause_note() -> String:
+	return "Paused for you both. Either of you can resume." if net.online else "The game waits for you."
+
+
+## Esc: stop the game; together, it stops on both PCs and either player can resume.
+func _pause(on: bool) -> void:
+	if net.online:
+		_net_pause.rpc(on, me())
+	else:
+		_net_pause(on, me())
+
+
+@rpc("any_peer", "reliable", "call_local")
+func _net_pause(on: bool, who: int) -> void:
+	paused = on
+	hud.show_pause(on, ("%s paused the game. Either of you can resume." % NAMES[clampi(who, 0, 1)]) if net.online else _pause_note())
+	if not on:
+		hud.show_room(false)
+	for k in ["heal_off", "guard_off", "revive_off"]:  # let go of held abilities
+		_send_act(k)
+	heal_on = false
+	guard_on = false
+	revive_on = false
+
+
+func _main_menu() -> void:
+	if net.online or net.rtc != null:
+		multiplayer.multiplayer_peer = null
+	to_title = true
+	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------- build 17: the final choice, the boss's drops
+
+const CHOICE_LINE := "He is on his knees in the rain. \"One life ends this. Choose... and choose the same, or I win.\""
+
+## The final choice: the camera comes down close to the two of them, the world greys and slows, a heartbeat.
+func _choice_frame(delta: float, on: bool) -> void:
+	var sat := 0.42 if on else -1.0
+	if on:
+		choice_cam = minf(1.0, choice_cam + delta / 5.0)
+		env.adjustment_enabled = true
+		env.adjustment_saturation = lerpf(env.adjustment_saturation, sat, minf(1.0, delta * 1.5))
+		env.adjustment_contrast = lerpf(env.adjustment_contrast, 1.12, minf(1.0, delta * 1.5))
+		if weather:
+			weather.speed_scale = lerpf(weather.speed_scale, 0.12, minf(1.0, delta * 2.0))
+		for i in 2:  # they turn to each other
+			var to: Vector3 = heroes[1 - i].position - heroes[i].position
+			heroes[i].rotation.y = lerp_angle(heroes[i].rotation.y, atan2(to.x, to.z), minf(1.0, delta * 3.0))
+		beat_t -= delta
+		if beat_t <= 0.0:
+			beat_t = 1.15
+			sfx.play("thud", null, 0.45, 2.0)
+			get_tree().create_timer(0.2).timeout.connect(func(): sfx.play("thud", null, 0.5, -2.0))
+		_choice_camera(delta)
+	elif choice_cam > 0.0:
+		choice_cam = 0.0
+		if choice_light:
+			choice_light.visible = false
+		env.adjustment_saturation = 1.0
+		env.adjustment_contrast = 1.0
+		curse = -1.0  # _draw_stage puts the place's own look back
+		if weather:
+			weather.speed_scale = 1.0
+
+
+func _choice_camera(delta: float) -> void:
+	var a: Vector3 = heroes[0].position
+	var b: Vector3 = heroes[1].position
+	var mid := (a + b) * 0.5
+	var side := Vector3(b.x - a.x, 0, b.z - a.z)
+	side = side.normalized() if side.length() > 0.1 else Vector3.RIGHT
+	var fwd := side.cross(Vector3.UP)
+	for v in enemy_views.values():  # behind them, on his knees: the camera looks past them at him
+		if Combat.KINDS[v.kind].get("boss", false):
+			var aw: Vector3 = mid - v.node.position
+			aw.y = 0.0
+			if aw.length() > 0.5:
+				fwd = aw.normalized()
+	var e := ease(choice_cam, -2.2)
+	var want := mid + fwd * lerpf(9.0, 3.6, e) + fwd.cross(Vector3.UP) * lerpf(0.0, 0.7, e) + Vector3(0, lerpf(5.5, 1.5, e), 0)
+	cam.position = cam.position.lerp(want, minf(1.0, 2.5 * delta))
+	cam.look_at(mid - fwd * 2.0 + Vector3(0, lerpf(0.9, 1.35, e), 0), Vector3.UP)
+	if choice_light == null:
+		choice_light = OmniLight3D.new()
+		choice_light.light_color = Color(1.0, 0.78, 0.55)
+		choice_light.omni_range = 7.0
+		choice_light.shadow_enabled = false
+		add_child(choice_light)
+	choice_light.visible = true
+	choice_light.position = mid + fwd * 2.2 + Vector3(0, 2.4, 0)
+	choice_light.light_energy = lerpf(0.0, 3.0, e)
+
+
+## The boss's drops: a beam of light, the weapon's icon turning above it, its name.
+func _draw_loot() -> void:
+	var lt: Array = snap[41] if snap.size() > 41 and snap[41] is Array else []
+	if lt.size() != loot_views.size():
+		for n in loot_views:
+			n.queue_free()
+		loot_views.clear()
+		for i in lt.size():
+			loot_views.append(_make_loot(String(lt[i][0]), i))
+	var t := Time.get_ticks_msec() / 1000.0
+	for i in lt.size():
+		var n: Node3D = loot_views[i]
+		n.visible = not bool(lt[i][3]) and snap[0] == "loot" and not camp_on
+		n.position = Vector3(lt[i][1], 0, lt[i][2])
+		var icon: Node3D = n.get_child(1)
+		icon.position.y = 1.3 + 0.18 * sin(t * 2.2 + i)
+
+
+func _make_loot(w: String, i: int) -> Node3D:
+	var n := Node3D.new()
+	add_child(n)
+	var beam := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.28
+	cyl.bottom_radius = 0.55
+	cyl.height = 7.0
+	beam.mesh = cyl
+	beam.position.y = 3.5
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	bm.albedo_color = Color(COLORS[i].lightened(0.3), 0.22)
+	bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	beam.material_override = bm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(beam)
+	var icon := Sprite3D.new()
+	icon.texture = load(Hud.ICONS.get(w, Hud.ICONS.potion))
+	icon.pixel_size = 0.012
+	icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	icon.shaded = false
+	icon.modulate = Color(1.6, 1.5, 1.2)
+	icon.no_depth_test = true
+	n.add_child(icon)
+	var tag := _text3d("%s\nfor %s" % [WEAPON_NAMES.get(w, w), NAMES[i]], 40, COLORS[i].lightened(0.45))
+	tag.position.y = 2.3
+	n.add_child(tag)
+	var ring := _fx_plane(0.0, Color(COLORS[i].lightened(0.3), 0.8), Color.WHITE)
+	ring.scale = Vector3(Combat.LOOT_RANGE, 1, Combat.LOOT_RANGE)
+	ring.position.y = 0.06
+	n.add_child(ring)
+	var light := OmniLight3D.new()
+	light.light_color = COLORS[i].lightened(0.4)
+	light.light_energy = 2.5
+	light.omni_range = 5.0
+	light.position.y = 1.4
+	n.add_child(light)
+	return n
 
 
 ## Per frame: the puzzle ring, the pinned hero's ice, the choice and ending cards, spirits, shields, weather.
@@ -3269,9 +3656,14 @@ func _draw_story(delta: float) -> void:
 		ice_block.global_position = heroes[pin].position + Vector3(0, 0.9, 0)
 	# the final choice: in secret, both players lock one answer
 	var locked: bool = snap[35] is Array and bool(snap[35][me()])
-	hud.show_choice(st == "choice", ("Your answer is locked. Waiting for %s..." % NAMES[other()]) if locked else
-		"One of you can end this, and it will cost a life. Choose in secret (keys 1-4 or click).\nYou both have to pick the same answer." +
-		("" if net.online else "\n(Playing solo: your answer counts for you both.)"), locked)
+	var picked: Array = snap[35] if snap[35] is Array else [false, false]
+	hud.choice_frame(st == "choice" and not camp_on, picked, me(), CHOICE_LINE + ("\nChoose in secret, keys 1-4 or click." +
+		(" Playing solo: your answer counts for you both." if not net.online else "")), not net.online, delta)
+	_choice_frame(delta, (st == "choice" or bool(snap[42] if snap.size() > 42 else false)) and not camp_on)
+	_draw_loot()
+	if st != "villain" and vrole != "":
+		vrole = ""
+		_update_slots()
 	if st == "choice" and autoplay and not locked:
 		auto_pick_t += delta
 		if auto_pick_t > 2.0:
@@ -3609,7 +4001,7 @@ func _shoot(path: String) -> void:
 			view_as = Combat.ANA
 		var hp: Vector2 = combat.heroes[me()].pos
 		for k in 3:
-			var nid := combat.spawn(Combat.COMMUTER, hp + Vector2(0.4 * k + (1.2 if k == 2 else 0.0), -3.6 - 2.7 * k))
+			var nid := combat.spawn([Combat.COMMUTER, Combat.COMMUTER, Combat.TREKKER, Combat.MONK][arena_level], hp + Vector2(0.4 * k + (1.2 if k == 2 else 0.0), -3.6 - 2.7 * k))
 			combat.enemies[nid].wp = false
 			combat.enemies[nid].stun = 99.0
 		shot_aim = Vector2(0.12, -1.0)

@@ -180,6 +180,23 @@ const POTION_TIME := 4.0
 const AI_HERO_SPEED := 3.4        # villain endings: the heroes the game plays are a bit slower than him
 const VILLAIN_AI_WEAPONS := ["rocket", "gun"]
 const PUPPET_TIME := 2.0
+## build 17: his kit in a villain ending. Ash's player attacks (LMB hurl, RMB slam); Ana's player walks him
+## and uses the rest (R charge, F puppets, B stone skin). Solo, you do it all.
+const VILLAIN_KIT := {
+	"hurl": {"name": "Boulder hurl", "cool": 0.85, "dmg": 38.0, "r": 2.1, "reach": 15.0},
+	"slam": {"name": "Ground slam", "cool": 5.0, "dmg": 45.0, "r": 4.6, "push": 3.5},
+	"charge": {"name": "Stone charge", "cool": 6.0, "dmg": 50.0, "len": 8.0, "time": 0.4},
+	"puppets": {"name": "Puppet call", "cool": 14.0, "n": 3},
+	"skin": {"name": "Stone skin", "cool": 15.0, "time": 4.0},
+}
+const VILLAIN_KEYS := ["hurl", "slam", "charge", "puppets", "skin"]
+const VILLAIN_TAKEN := 0.5        # the heroes the game plays hurt him much less than real players would
+const AI_HERO_COOL := 1.6         # and fire more slowly
+const AI_HEAL := 7.0              # Ana (the game's) heals them both a little every second while he is not on her
+const REVEAL_TIME := 4.0          # after both picks: the answers are shown, the game waits
+## build 17: after the boss of levels 1-3 each hero's new weapon lies glowing where he fell.
+const LOOT_RANGE := 1.5
+const LOOT_WAIT := 25.0           # after this the drops fly to their heroes by themselves
 const GLASSHOUSE := Vector2(0, -37.5)  # the brute comes from the gate nearest to it
 const WAVE_GAP := 4.0
 const SPAWN_GAP := 0.6
@@ -293,7 +310,10 @@ var choice_done := false
 var finale := false           # after a matching "He stays"/"She stays": the survivor finishes him
 var sacrificed := -1
 var ending := ""              # good_ash | good_ana | villain_potion | villain_puppet | villain_kill | villain_lost
-var villain := {}             # villain endings: {id, goal, move, t, touch, cool}
+var villain := {}             # villain endings: {id, goal, move, t, touch, cd, skin_t, dash_t, dash, hit}
+var reveal_t := 0.0           # the choice's answers on screen: everything waits
+var loot := []                # the boss's drops: [{weapon, pos, taken}] for Ash, then Ana
+var boss_fell := Vector2.ZERO
 
 
 func setup(gate_points: Array, hero_spawns: Array, colliders: Dictionary, play_half: float, seed := 1) -> void:
@@ -368,6 +388,10 @@ func dev(cmd: String) -> void:
 			timer = 1.0
 		"camp":
 			start_campfire()
+		"loot":  # the boss's weapon drops, as if he just fell
+			boss_fell = (spawns[ASH] + spawns[ANA]) * 0.5 + Vector2(0, -3.5) if spawns.size() > 1 else Vector2(0, -6)
+			enemies.clear()
+			_start_loot()
 		"god":
 			god = not god
 			events.append(["dev", "God mode " + ("ON" if god else "OFF")])
@@ -445,6 +469,8 @@ func start_stage(fresh_heroes: bool) -> void:
 	sacrificed = -1
 	ending = ""
 	villain = {}
+	reveal_t = 0.0
+	loot = []
 	for h in heroes:
 		h.spirit = false
 		h.shield_t = 0.0
@@ -794,12 +820,19 @@ func step(dt: float) -> void:
 		return
 	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
 		return
+	if reveal_t > 0.0:  # both answers on screen
+		reveal_t -= dt
+		return
+	if state == "loot":
+		_loot(dt)
+		return
 	if state == "villain":  # a villain ending: the players are him, the game plays the heroes
 		for h in heroes:
 			h.cool = maxf(0.0, h.cool - dt)
 			h.shield_t = maxf(0.0, h.shield_t - dt)
 		_villain(dt)
 		_villain_heroes(dt)
+		_move_enemies(dt)  # his puppets
 		_move_shots(dt)
 		_move_lobs(dt)
 		_support(dt)
@@ -860,6 +893,8 @@ func _waves(dt: float) -> void:
 				state = "clear" if last else "stage_clear"
 				timer = END_DELAY if last else STAGE_GAP
 				events.append(["clear"] if last else ["stage_clear", stage + 1, stages[stage + 1].name])
+				if last and level < LEVELS.size() - 1:
+					_start_loot()
 				return
 			timer = WAVE_GAP
 		elif timer <= 0.0:
@@ -1396,6 +1431,12 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 			stun = 0.0
 			push = Vector2.ZERO
 			events.append(["block", id])
+	if id == villain.get("id", -1):
+		amount *= VILLAIN_TAKEN
+		if villain.skin_t > 0.0:
+			amount = 0.0
+			if not quiet and rng.randf() < 0.3:
+				events.append(["stone", id])
 	e.hp -= amount
 	if fill:
 		h.combo = h.combo + 1 if h.combo_t > 0.0 else 1
@@ -1425,6 +1466,8 @@ func _damage(id: int, amount: float, by: int, push: Vector2, stun: float, fill :
 		_ending(("good_ash" if sacrificed == ASH else "good_ana") if finale else "villain_lost")
 		return
 	if e.hp <= 0.0:
+		if KINDS[e.kind].get("boss", false):
+			boss_fell = e.pos
 		enemies.erase(id)
 		kills += 1
 		if fill:
@@ -1491,6 +1534,7 @@ func _escape(id: int) -> void:
 	var e: Dictionary = enemies[id]
 	events.append(["line", id, BOSS_LINES[e.kind].escape])
 	events.append(["escape", id, e.pos.x, e.pos.y])
+	boss_fell = e.pos
 	_clear_minions(id)
 	enemies.erase(id)
 
@@ -1509,9 +1553,18 @@ func _start_choice(id: int) -> void:
 	boxes = base_boxes.duplicate()
 	state = "choice"
 	picks = [-1, -1]
-	for h in heroes:
+	# the two of them stand side by side in front of him, facing each other (the choice's shot)
+	var mid: Vector2 = (heroes[ASH].pos + heroes[ANA].pos) * 0.5
+	var away: Vector2 = (mid - e.pos).normalized() if mid.distance_to(e.pos) > 0.5 else Vector2(0, 1)
+	var at: Vector2 = resolve(e.pos + away * 6.0, 1.0, circles, boxes, play)
+	for i in 2:
+		var h: Dictionary = heroes[i]
 		h.heal = false
 		h.guard = false
+		h.down = false
+		h.hp = maxf(h.hp, 1.0)
+		h.pos = resolve(at + away.orthogonal() * (0.85 if i == ASH else -0.85), HERO_RADIUS, circles, boxes, play)
+		events.append(["move_hero", i, h.pos.x, h.pos.y])
 	events.append(["line", id, BOSS_LINES[e.kind].choice])
 	events.append(["choice", id])
 
@@ -1533,6 +1586,7 @@ func _resolve_choice() -> void:
 	for k in enemies:
 		id = k
 	events.append(["picks", a, b])
+	reveal_t = REVEAL_TIME
 	if a == b and a <= 1:  # the same hero gives their life; the survivor finishes him
 		sacrificed = a  # 0 = "He stays" (Ash), 1 = "She stays" (Ana)
 		finale = true
@@ -1550,7 +1604,8 @@ func _resolve_choice() -> void:
 	if a != b:
 		events.append(["mismatch"])
 	state = "villain"
-	villain = {"id": id, "goal": goal, "move": Vector2.ZERO, "t": 0.0, "touch": [0.0, 0.0], "cool": 1.0}
+	villain = {"id": id, "goal": goal, "move": Vector2.ZERO, "t": 0.0, "touch": [0.0, 0.0], "skin_t": 0.0,
+		"cd": {"hurl": 1.0, "slam": 2.0, "charge": 2.0, "puppets": 4.0, "skin": 3.0}, "dash_t": 0.0, "dash": Vector2.ZERO, "hit": []}
 	if enemies.has(id):
 		var e: Dictionary = enemies[id]
 		e.hp = VILLAIN_HP
@@ -1572,15 +1627,47 @@ func villain_move(dir: Vector2) -> void:
 
 
 func villain_fire(at: Vector2) -> void:
-	if villain.is_empty() or villain.cool > 0.0 or not enemies.has(villain.id):
+	villain_power("hurl", at)
+
+
+## One of his moves (VILLAIN_KIT). at: where the mouse points (hurl), else unused.
+func villain_power(kind: String, at := Vector2.ZERO) -> void:
+	if villain.is_empty() or not enemies.has(villain.id) or not VILLAIN_KIT.has(kind) or villain.cd[kind] > 0.0 or reveal_t > 0.0:
 		return
-	villain.cool = 1.1
+	var kit: Dictionary = VILLAIN_KIT[kind]
 	var e: Dictionary = enemies[villain.id]
-	var to: Vector2 = at - e.pos
-	var target: Vector2 = e.pos + to.limit_length(14.0)
-	lobs.append({"pos": target, "t": 0.9, "r": 2.0, "dmg": 34.0})
-	events.append(["laptop", villain.id, target.x, target.y, 2.0, 0.9, "rock"])
+	villain.cd[kind] = kit.cool
 	e.anim = 1
+	match kind:
+		"hurl":
+			var target: Vector2 = e.pos + (at - e.pos).limit_length(kit.reach)
+			lobs.append({"pos": target, "t": 0.85, "r": kit.r, "dmg": kit.dmg})
+			events.append(["laptop", villain.id, target.x, target.y, kit.r, 0.85, "rock"])
+		"slam":
+			events.append(["vslam", e.pos.x, e.pos.y, kit.r])
+			for i in 2:
+				var h: Dictionary = heroes[i]
+				var to: Vector2 = h.pos - e.pos
+				if not h.down and to.length() < kit.r:
+					_hurt(i, kit.dmg)
+					var away := to.normalized() if to.length() > 0.01 else Vector2.RIGHT
+					h.pos = resolve(h.pos + away * kit.push, HERO_RADIUS, circles, boxes, play)
+		"charge":
+			var d: Vector2 = villain.move if villain.move.length() > 0.1 else Vector2(sin(e.rot), cos(e.rot))
+			villain.dash = d.normalized()
+			villain.dash_t = kit.time
+			villain.hit = []
+			e.rot = atan2(d.x, d.y)
+			events.append(["vcharge", villain.id, d.x, d.y])
+		"puppets":
+			var kind_id: int = [JOGGER, COMMUTER, TREKKER, MONK][clampi(level, 0, 3)]
+			for k in int(kit.n):
+				var a: float = TAU * k / float(kit.n)
+				spawn(kind_id, resolve(e.pos + Vector2(cos(a), sin(a)) * 2.5, 0.5, circles, boxes, play))
+			events.append(["vpuppets", villain.id])
+		"skin":
+			villain.skin_t = kit.time
+			events.append(["vskin", villain.id])
 
 
 func _villain(dt: float) -> void:
@@ -1588,8 +1675,22 @@ func _villain(dt: float) -> void:
 		return
 	var e: Dictionary = enemies[villain.id]
 	var k: Dictionary = KINDS[e.kind]
-	villain.cool = maxf(0.0, villain.cool - dt)
-	if villain.move.length() > 0.05:
+	if reveal_t > 0.0:
+		return
+	for key in villain.cd:
+		villain.cd[key] = maxf(0.0, villain.cd[key] - dt)
+	villain.skin_t = maxf(0.0, villain.skin_t - dt)
+	if villain.dash_t > 0.0:  # the stone charge: straight ahead, flattening whoever is in the way
+		villain.dash_t -= dt
+		var kit: Dictionary = VILLAIN_KIT.charge
+		e.pos = resolve(e.pos + villain.dash * kit.len / kit.time * dt, k.radius, circles, boxes, play)
+		for i in 2:
+			if not heroes[i].down and not (i in villain.hit) and heroes[i].pos.distance_to(e.pos) < k.radius + 1.0:
+				villain.hit.append(i)
+				_hurt(i, kit.dmg)
+				heroes[i].pos = resolve(heroes[i].pos + villain.dash.orthogonal() * (1.0 if villain.dash.orthogonal().dot(heroes[i].pos - e.pos) > 0.0 else -1.0) * 2.5,
+					HERO_RADIUS, circles, boxes, play)
+	elif villain.move.length() > 0.05:
 		e.pos = resolve(e.pos + villain.move * VILLAIN_SPEED * dt, k.radius, circles, boxes, play)
 		e.rot = atan2(villain.move.x, villain.move.y)
 		e.anim = 0
@@ -1617,6 +1718,10 @@ func _villain_heroes(dt: float) -> void:
 	if not enemies.has(villain.get("id", -1)):
 		return
 	var vp: Vector2 = enemies[villain.id].pos
+	if not heroes[ANA].down and heroes[ANA].pos.distance_to(vp) > 5.0:
+		for h in heroes:
+			if not h.down:
+				h.hp = minf(h.max, h.hp + AI_HEAL * dt)
 	for i in 2:
 		var h: Dictionary = heroes[i]
 		if h.down:
@@ -1628,11 +1733,22 @@ func _villain_heroes(dt: float) -> void:
 			goal = POTION_AT + line * 2.6 + line.orthogonal() * (-1.3 + 2.6 * i)
 		elif h.pos.distance_to(vp) < 9.0:  # keep away from his hands
 			goal = h.pos + (away + away.orthogonal() * (0.6 if i == ASH else -0.6)).normalized() * 3.0
+		for l in lobs:  # a boulder coming down on them: step out of its circle, sideways
+			if l.pos.distance_to(h.pos) < l.r + HERO_RADIUS:
+				var out: Vector2 = (h.pos - l.pos).normalized() if h.pos.distance_to(l.pos) > 0.05 else away.orthogonal()
+				goal = h.pos + out * 3.0
 		var to: Vector2 = goal - h.pos
 		if to.length() > 0.3:
 			h.pos = resolve(h.pos + to.normalized() * minf(to.length(), AI_HERO_SPEED * dt), HERO_RADIUS, circles, boxes, play)
-		if vp.distance_to(h.pos) < 13.0:
-			act(i, VILLAIN_AI_WEAPONS[i] if level >= 3 else ["stones", "cards"][i], vp - h.pos)
+		var aim_at := vp
+		var near := 6.0
+		for id in enemies:  # his puppets come first when they are close
+			if id != villain.id and enemies[id].pos.distance_to(h.pos) < near:
+				near = enemies[id].pos.distance_to(h.pos)
+				aim_at = enemies[id].pos
+		if aim_at.distance_to(h.pos) < 13.0 and h.cool <= 0.0:
+			act(i, VILLAIN_AI_WEAPONS[i] if level >= 3 else ["stones", "cards"][i], aim_at - h.pos)
+			h.cool *= AI_HERO_COOL
 
 
 func _ending(kind: String) -> void:
@@ -1691,7 +1807,8 @@ func snapshot() -> Array:
 		revives_left, lanterns, camp_hold[ASH], camp_hold[ANA], level, _bolt_points(),
 		_puzzle_snap(), pinned, [picks[ASH] >= 0, picks[ANA] >= 0], ending, _villain_snap(),
 		sacrificed if finale else -1, [heroes[ASH].shield_t, heroes[ANA].shield_t],
-		PackedFloat32Array([heroes[ASH].pos.x, heroes[ASH].pos.y, heroes[ANA].pos.x, heroes[ANA].pos.y])]
+		PackedFloat32Array([heroes[ASH].pos.x, heroes[ASH].pos.y, heroes[ANA].pos.x, heroes[ANA].pos.y]),
+		_loot_snap(), reveal_t > 0.0]
 
 
 func _puzzle_snap() -> Array:
@@ -1709,7 +1826,10 @@ func _villain_snap() -> Array:
 		"potion": prog = villain.t / POTION_TIME
 		"puppet": prog = (minf(villain.touch[0], PUPPET_TIME) + minf(villain.touch[1], PUPPET_TIME)) / (2.0 * PUPPET_TIME)
 		"kill": prog = float(int(heroes[ASH].down) + int(heroes[ANA].down)) / 2.0
-	return [villain.id, villain.goal, prog, e.hp / VILLAIN_HP]
+	var cds := PackedFloat32Array()
+	for key in VILLAIN_KEYS:
+		cds.append(villain.cd[key] / VILLAIN_KIT[key].cool)
+	return [villain.id, villain.goal, prog, e.hp / VILLAIN_HP, cds, villain.skin_t > 0.0]
 
 
 func _bolt_points() -> PackedFloat32Array:
@@ -1717,3 +1837,43 @@ func _bolt_points() -> PackedFloat32Array:
 	for b in bolts:
 		out.append_array([b.pos.x, b.pos.y, b.dir.x, b.dir.y])
 	return out
+
+
+func _loot_snap() -> Array:
+	var out := []
+	for l in loot:
+		out.append([l.weapon, l.pos.x, l.pos.y, l.taken])
+	return out
+
+
+## After the level's boss: each hero's weapon for the next place lies glowing where he fell. Walk over it.
+func _start_loot() -> void:
+	loot = []
+	for i in 2:
+		var w := ""
+		for key in WEAPONS:
+			if WEAPONS[key].hero == i and WEAPONS[key].get("level", 0) == level + 1:
+				w = key
+		var p := boss_fell + Vector2(-1.6 + 3.2 * i, 0.8)
+		p = Vector2(clampf(p.x, -play + 2.0, play - 2.0), clampf(p.y, -play + 2.0, play - 2.0))
+		loot.append({"weapon": w, "pos": resolve(p, 0.5, circles, boxes, play), "taken": false})
+	state = "loot"
+	timer = LOOT_WAIT
+	events.append(["loot"])
+
+
+func _loot(dt: float) -> void:
+	timer -= dt
+	var left := 0
+	for i in loot.size():
+		var l: Dictionary = loot[i]
+		if l.taken:
+			continue
+		if heroes[i].pos.distance_to(l.pos) < LOOT_RANGE or timer <= 0.0:
+			l.taken = true
+			events.append(["looted", i, l.weapon])
+		else:
+			left += 1
+	if left == 0:
+		state = "clear"
+		timer = END_DELAY

@@ -817,7 +817,7 @@ func _init() -> void:
 	for ev in c.events:
 		esc = esc or ev[0] == "escape"
 	c.step(0.05)
-	check(esc and c.enemies.is_empty() and c.state == "clear", "the masked man escapes at 25% and Manali is clear")
+	check(esc and c.enemies.is_empty() and c.state in ["clear", "loot"], "the masked man escapes at 25% and Manali is clear")
 	# the choice: matching "She stays" -> Ana's spirit, Ash finishes him -> good ending
 	var finals := {}
 	for pair in [[1, 1], [0, 2], [2, 2], [3, 3]]:
@@ -836,6 +836,8 @@ func _init() -> void:
 		c.choose(0, pair[0])
 		check(c.state == "choice", "one pick alone waits for the other")
 		c.choose(1, pair[1])
+		check(c.reveal_t > 0.0, "both answers are shown before anything happens")
+		c.reveal_t = 0.0
 		if pair == [1, 1]:
 			check(c.state == "fight" and c.heroes[1].spirit and c.finale, "She stays: Ana becomes a spirit, the fight goes on")
 			c._hurt(1, 50.0)
@@ -854,16 +856,79 @@ func _init() -> void:
 						c.set_hero_pos(i, e.pos + Vector2(1.0 if i == 0 else -1.0, 0.5))
 					c.step(0.05)
 			else:
-				e.pos = c.heroes[0].pos + Vector2(0, -6)
 				for n in 20:
-					c.villain.cool = 0.0
-					c.villain_fire(c.heroes[n % 2].pos)
-					for m in 20:
+					e.pos = c.heroes[n % 2].pos + Vector2(0, -1.5)
+					c.villain.cd.slam = 0.0
+					c.villain_power("slam")
+					for m in 5:
 						c.step(0.05)
 		finals[str(pair)] = c.ending
 	print("  endings: %s" % str(finals))
 	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_potion" and finals.get("[2, 2]") == "villain_puppet"
 		and finals.get("[3, 3]") == "villain_kill", "all four kinds of ending can be reached")
+
+	# build 17: his kit, and the heroes the game plays must be beatable
+	c = fresh()
+	c.start_level(3)
+	c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+	c.stage = 2
+	c.start_stage(true)
+	var vid := c.spawn(Combat.GIANT, Vector2(0, -5))
+	c.enemies[vid].wp = false
+	c._damage(vid, Combat.KINDS[Combat.GIANT].hp * 0.95, 0, Vector2.ZERO, 0.0, true, false, "stick")
+	c.choose(0, 3)
+	c.choose(1, 3)
+	c.reveal_t = 0.0
+	var vg: Dictionary = c.enemies[vid]
+	var k17_hp0: float = vg.hp
+	c._damage(vid, 100.0, 0, Vector2.ZERO, 0.0, true, false, "rocket")
+	check(absf(k17_hp0 - vg.hp - 100.0 * Combat.VILLAIN_TAKEN) < 0.01, "the game's heroes hurt him less (%.0f)" % (k17_hp0 - vg.hp))
+	for key in c.villain.cd:
+		c.villain.cd[key] = 0.0
+	c.villain_power("skin")
+	k17_hp0 = vg.hp
+	c._damage(vid, 100.0, 0, Vector2.ZERO, 0.0, true, false, "rocket")
+	check(vg.hp == k17_hp0, "stone skin: nothing gets through")
+	c.villain.skin_t = 0.0
+	vg.pos = c.heroes[0].pos + Vector2(0, -2.0)
+	var k17_ash_hp: float = c.heroes[0].hp
+	var k17_ash_at: Vector2 = c.heroes[0].pos
+	c.villain_power("slam")
+	check(c.heroes[0].hp < k17_ash_hp and c.heroes[0].pos.distance_to(vg.pos) > k17_ash_at.distance_to(vg.pos), "the slam hurts and throws back")
+	c.villain_power("puppets")
+	check(c.enemies.size() == 4, "puppet call: three puppets join him")
+	check(c.villain.cd.slam > 0.0, "a move waits for its cooldown")
+	# a simple player as him: walk at the nearest hero, slam, charge, hurl; he should win in under 90 s
+	var k17_won := -1.0
+	for n in 1800:
+		if c.state != "villain":
+			k17_won = n * 0.05
+			break
+		var k17_near := 0 if not c.heroes[0].down else 1
+		var k17_to: Vector2 = c.heroes[k17_near].pos - vg.pos
+		c.villain_move(k17_to.normalized() if k17_to.length() > 2.0 else Vector2.ZERO)
+		c.villain_fire(c.heroes[k17_near].pos)
+		if k17_to.length() < 4.0:
+			c.villain_power("slam")
+		elif k17_to.length() < 8.0:
+			c.villain_power("charge")
+		c.villain_power("puppets")
+		if vg.hp < Combat.VILLAIN_HP * 0.6:
+			c.villain_power("skin")
+		c.step(0.05)
+	print("  as him, both heroes down after %.1f s, his health %.0f%%" % [k17_won, vg.hp / Combat.VILLAIN_HP * 100.0])
+	check(c.ending == "villain_kill" and k17_won > 15.0, "playing him is winnable, and not instant")
+	# the boss's weapon drops: walk over yours k17_to pick it up, then the campfire
+	c = fresh()
+	c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
+	c.dev("loot")
+	check(c.state == "loot" and c.loot.size() == 2 and c.loot[0].weapon == "laser" and c.loot[1].weapon == "shock", "after Cubbon's boss: a laser for Ash, a shock for Ana")
+	c.set_hero_pos(0, c.loot[0].pos)
+	c.step(0.05)
+	check(c.loot[0].taken and not c.loot[1].taken and c.state == "loot", "Ash picks up his; Ana's still waits")
+	c.set_hero_pos(1, c.loot[1].pos)
+	c.step(0.05)
+	check(c.state == "clear", "both picked up: on to the campfire")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)
