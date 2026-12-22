@@ -442,6 +442,7 @@ func show_phrases(on: bool) -> void:
 
 
 func _tick_extras(delta: float) -> void:
+	_tick_cut(delta)
 	_tick_reveal(delta)
 	_tick_cards(delta)
 	if story_t > 0.0:
@@ -1932,6 +1933,7 @@ func _build_cards() -> void:
 	camp_sub = _label(cv, 13, INK_DIM)
 	camp_card.visible = false
 	_build_credits()
+	_build_cut()
 
 
 func _build_credits() -> void:
@@ -2155,3 +2157,99 @@ func _tick_cards(delta: float) -> void:
 	if credits_roll.visible:
 		var h := credits_roll.get_combined_minimum_size().y
 		credits_roll.position.y = maxf(vp.y + 10.0 - rt * CREDIT_SPEED, vp.y * 0.5 - h + 70.0)  # it stops on "Thank you"
+
+
+# ---------------------------------------------------------------- build 20: story cutscenes
+
+signal cut_finished
+
+var cut: Control
+var cut_video: VideoStreamPlayer
+var cut_note: Label
+var cut_key: PanelContainer
+var cut_a := 0.0      # how far the black has faded in
+var cut_out := false  # fading away after the video
+
+
+func _build_cut() -> void:
+	cut = Control.new()
+	cut.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cut.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(cut)
+	var bg := ColorRect.new()
+	bg.color = Color.BLACK
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cut.add_child(bg)
+	var fit := AspectRatioContainer.new()  # 16:9, black bars on other screens
+	fit.ratio = 16.0 / 9.0
+	fit.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cut.add_child(fit)
+	cut_video = VideoStreamPlayer.new()
+	cut_video.expand = true
+	cut_video.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fit.add_child(cut_video)
+	cut_video.finished.connect(func() -> void: cut_finished.emit())
+	var row := HBoxContainer.new()  # the skip key, bottom right, faint so it doesn't sit on the film
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.anchor_left = 1.0
+	row.anchor_right = 1.0
+	row.anchor_top = 1.0
+	row.anchor_bottom = 1.0
+	row.offset_right = -26.0
+	row.offset_bottom = -22.0
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	row.modulate.a = 0.75
+	cut.add_child(row)
+	cut_note = _label(row, 15, Color(1.0, 0.92, 0.78))
+	cut_note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cut_key = PanelContainer.new()
+	var kb := _box(Color(0.24, 0.16, 0.1, 0.9), 8)
+	kb.border_color = Color(0.1, 0.06, 0.03)
+	kb.border_width_bottom = 3
+	kb.content_margin_left = 11
+	kb.content_margin_right = 11
+	kb.content_margin_top = 5
+	kb.content_margin_bottom = 6
+	cut_key.add_theme_stylebox_override("panel", kb)
+	cut_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(cut_key)
+	_label(cut_key, 14, Color(1.0, 0.9, 0.7)).text = "Enter"
+	var skip := _label(row, 15, Color(1.0, 0.92, 0.78))
+	skip.text = "Skip"
+	skip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cut.visible = false
+
+
+func show_cutscene(stream: VideoStream) -> void:
+	cut_video.stream = stream
+	cut_note.text = ""
+	cut_key.visible = true
+	cut_a = 0.0
+	cut_out = false
+	cut.modulate.a = 0.0
+	cut.visible = true
+	cut.move_to_front()
+	cut_video.play()
+
+
+func hide_cutscene() -> void:
+	cut_out = true
+
+
+func set_cut_note(text: String) -> void:
+	cut_note.text = text
+
+
+func _tick_cut(delta: float) -> void:
+	if cut == null or not cut.visible:
+		return
+	cut_a = clampf(cut_a + (-delta / 0.6 if cut_out else delta / 0.5), 0.0, 1.0)
+	cut.modulate.a = cut_a
+	if cut_out and cut_a <= 0.0:
+		cut_video.stop()
+		cut_video.stream = null
+		cut.visible = false

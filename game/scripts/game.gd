@@ -391,6 +391,7 @@ func _ready() -> void:
 	hud.resume_pressed.connect(func(): _pause(false))
 	hud.menu_pressed.connect(_main_menu)
 	hud.another_ending.connect(func(): _send_act("replay"))  # build 19: from the credits back to the final choice
+	hud.cut_finished.connect(_cut_skip)  # build 20: the video ended on this PC
 	hud.ending_menu.connect(_main_menu)
 	hud.quit_pressed.connect(func(): get_tree().quit())
 	hud.room_pressed.connect(func(): hud.show_room(true); hud.show_pause(false, ""))
@@ -650,15 +651,17 @@ func _process(delta: float) -> void:
 		sim_acc = 0.0
 	elif _frozen():
 		pass
-	var hold := _frozen() and not title_on
-	if hold != music.held:  # build 19: pause stops the music and the ambience too
-		music.set_paused(hold)
-		sfx.set_paused(hold)
 	elif not camp_on and snap.size() > 40 and snap[0] == "villain":
 		_villain_frame(delta)  # a villain ending: the players are him, the game plays the heroes
 	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
+	var hold := _frozen() and not title_on
+	if hold != music.held:  # build 19: pause stops the music and the ambience too
+		music.set_paused(hold)
+		sfx.set_paused(hold)
+	if cut_on:
+		_cut_frame(delta)
 	if not is_client():
 		if not title_on and not _frozen():
 			sim_acc += delta
@@ -1350,10 +1353,13 @@ func _fx(ev: Array) -> void:
 				_puff(Vector3(snap[33][1], 0.8, snap[33][2]), Color(0.6, 1.6, 1.0), 40, 0.8)
 		"pinned":
 			var pi: int = ev[1]
-			hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
-				NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
-			_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
-			shake = maxf(shake, 0.35)
+			var card := func() -> void:
+				hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
+					NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
+				_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
+				shake = maxf(shake, 0.35)
+			if not _play_cut(CUT_TRAP % ("ana" if pi == Combat.ANA else "ash"), card):
+				card.call()  # no video in this build: the story card alone
 		"unpinned":
 			hud.show_story("Together again", "The ice cracks, and %s is free." % NAMES[ev[1]], 4.0)
 			_puff(heroes[ev[1]].position + Vector3(0, 1.0, 0), Color(0.8, 0.95, 1.2), 40, 0.7)
@@ -2649,6 +2655,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_slots()
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
+	if cut_on:  # build 20: a story cutscene is playing
+		if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE, KEY_ESCAPE]:
+			_cut_skip()
+		get_viewport().set_input_as_handled()
+		return
 	var st: String = String(snap[0]) if snap.size() else ""
 	if event.keycode >= KEY_1 and event.keycode <= KEY_6:
 		var n: int = event.keycode - KEY_1
@@ -3894,7 +3905,7 @@ func _vmove(dx: float, dz: float) -> void:
 # ---------------------------------------------------------------- build 17: pause, main menu
 
 func _frozen() -> bool:
-	return paused or (hud.room.visible and not net.online)
+	return paused or cut_on or (hud.room.visible and not net.online)
 
 
 func _pause_note() -> String:
@@ -4404,6 +4415,10 @@ func _shoot(path: String) -> void:
 		while not enemy_views.values().any(func(v): return Combat.KINDS[v.kind].get("boss", false)):
 			await get_tree().process_frame
 	await get_tree().create_timer(wait).timeout
+	for arg in args:  # build 20: --shot-cut=N waits for N seconds into a cutscene
+		if arg.begins_with("--shot-cut="):
+			while not (cut_on and cut_t >= float(arg.trim_prefix("--shot-cut="))):
+				await get_tree().process_frame
 	for arg in args:  # build 19: --shot-credits=N waits for N seconds into the credits; --shot-talk for a boss bubble
 		if arg.begins_with("--shot-credits="):
 			while hud.credits_t < float(arg.trim_prefix("--shot-credits=")):
@@ -4513,3 +4528,89 @@ func _shoot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
+
+
+# ---------------------------------------------------------------- build 20: story cutscenes (videos made in Blender)
+
+## The cave trap, from the cutscene thread: one video for each hero who can be caught.
+const CUT_TRAP := "res://assets/cutscenes/manali_trap_%s.ogv"
+const CUT_SPARE := 8.0  # seconds past the video's end before the fight goes on anyway
+
+var cut_on := false             # a cutscene is playing: the fight, the music and both heroes wait
+var cut_t := 0.0
+var cut_len := 60.0
+var cut_done: Array = [false, false]  # who has watched to the end or skipped; it goes on when both have
+var cut_after := Callable()     # what to show when it ends (the story card)
+
+
+## Plays a video full screen on this PC. False when this build has no such video (then the caller
+## shows its story card instead). Both PCs get the same event, so both start it together.
+func _play_cut(path: String, after: Callable) -> bool:
+	if "--no-cuts" in OS.get_cmdline_user_args() or not ResourceLoader.exists(path):
+		return false
+	var stream := load(path) as VideoStream
+	if stream == null:
+		return false
+	cut_on = true
+	cut_t = 0.0
+	cut_done = [false, false]
+	cut_after = after
+	hud.show_cutscene(stream)
+	cut_len = hud.cut_video.get_stream_length()
+	if cut_len <= 0.0:
+		cut_len = 60.0
+	for k in ["heal_off", "guard_off", "revive_off"]:  # let go of held abilities, as the pause does
+		_send_act(k)
+	heal_on = false
+	guard_on = false
+	revive_on = false
+	print("cutscene: ", path.get_file(), " ", snappedf(cut_len, 0.1), " s")
+	return true
+
+
+func _cut_frame(delta: float) -> void:
+	cut_t += delta
+	if autoplay and cut_t > 3.0 and not cut_done[me()] and not _shot_waits_cut():
+		_cut_skip()  # tests don't sit through the film
+	if cut_t > cut_len + CUT_SPARE or (cut_done[me()] and not net.online):
+		_cut_end()  # the partner left, or never answered
+
+
+func _shot_waits_cut() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shot-cut="):
+			return true
+	return false
+
+
+## This player has seen enough (the video ended, or Enter / Space / Esc).
+func _cut_skip() -> void:
+	if not cut_on or cut_done[me()]:
+		return
+	if net.online:
+		_cut_mark.rpc(me())
+	else:
+		_cut_mark(me())
+
+
+@rpc("any_peer", "reliable", "call_local")
+func _cut_mark(who: int) -> void:
+	if not cut_on:
+		return
+	cut_done[clampi(who, 0, 1)] = true
+	if not net.online or (cut_done[0] and cut_done[1]):
+		_cut_end()
+	elif who == me():
+		hud.set_cut_note("Waiting for %s to finish watching" % NAMES[other()])
+	else:
+		hud.set_cut_note("%s is ready to go on" % NAMES[who])
+
+
+func _cut_end() -> void:
+	if not cut_on:
+		return
+	cut_on = false
+	hud.hide_cutscene()
+	if cut_after.is_valid():
+		cut_after.call()
+	cut_after = Callable()
