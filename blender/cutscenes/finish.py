@@ -32,6 +32,7 @@ CAPTION = ImageFont.truetype(os.path.join(FONTS, "InterDisplay-MediumItalic.otf"
 CREAM, INK = (250, 243, 228), (43, 34, 32)
 TINT = {"Ana": (178, 34, 52), "Ash": (45, 92, 150), "Man": (96, 44, 150)}
 SHOWN = {"Man": "The masked man"}
+SCENE = META.get("scene", "manali_trap")
 LINES = [(START[s] + a, START[s] + b, w, txt, s) for s, a, b, w, txt in META["lines"]]
 
 
@@ -40,12 +41,15 @@ def ease(a, b, t):
     return x * x * (3 - 2 * x)
 
 
-def heads(f):
-    for d in range(TOTAL):  # the nearest frame that has been rendered
-        for g in (f - d, f + d):
+def heads(f, shot):
+    first = round(START[shot] * FPS)
+    last = first + round(dict(META["shots"])[shot] * FPS) - 1
+    for d in range(TOTAL):  # the nearest frame of the same shot that has been rendered
+        for g in (min(last, max(first, f - d)), min(last, max(first, f + d))):
             p = os.path.join(A.frames, f"f{g:05d}.json")
             if os.path.exists(p):
                 return json.load(open(p))
+    return {n: (0.5, 0.4, 2.0) for n in TINT}  # stills only: this shot has no frames yet
 
 
 def wrap(txt, font, width):
@@ -70,8 +74,8 @@ def balanced(txt, font, width):
 
 def anchor(line):
     """One steady place per line (the middle of its head's path), so a bubble never jitters."""
-    t0, t1, who, _, _ = line
-    pts = [heads(int(t * FPS))[who] for t in np.linspace(t0, t1, 5)]
+    t0, t1, who, _, shot = line
+    pts = [heads(int(t * FPS), shot)[who] for t in np.linspace(t0, t1, 5)]
     return tuple(sum(p[i] for p in pts) / 5 for i in range(3))
 
 
@@ -129,7 +133,7 @@ def caption(txt):
 def init():
     global LAYERS, CAP, VIG
     LAYERS = [bubble(w, txt, anchor(l)) for l in LINES for _, _, w, txt, _ in [l]]
-    CAP = caption("A quiet night above Manali")
+    CAP = caption(META.get("caption", "A quiet night above Manali"))
     y, x = np.mgrid[0:H // 4, 0:W // 4]
     r = np.hypot((x / (W / 4) - .5) * 1.15, y / (H / 4) - .5)
     VIG = Image.fromarray((255 * (1 - 0.42 * np.clip((r - .34) / .42, 0, 1) ** 1.6)).astype("uint8")).resize((W, H), Image.BICUBIC).convert("RGB")
@@ -153,7 +157,7 @@ def frame(f):
     im = ImageChops.screen(im, glow)
     im = ImageEnhance.Contrast(ImageEnhance.Color(im).enhance(1.08)).enhance(1.06)
     im = ImageChops.multiply(im, VIG)
-    hit = t - META["impact"]
+    hit = t - META.get("impact", 1e9)
     if 0 <= hit < 0.35:  # the ice lands: a cold flash
         im = Image.blend(im, Image.new("RGB", (W, H), (225, 240, 255)), 0.6 * (1 - hit / 0.35) ** 2)
     im = paste(im, CAP, ease(0.9, 1.7, t) * (1 - ease(3.9, 4.6, t)))
@@ -163,8 +167,8 @@ def frame(f):
     if k < 1:
         im = Image.blend(Image.new("RGB", (W, H)), im, k)
     k = ease(END - 0.75, END - 0.08, t)
-    if k > 0:  # out through white snow, into the fight
-        im = Image.blend(im, Image.new("RGB", (W, H), (236, 243, 250)), k)
+    if k > 0:  # out through white snow (or black), into the fight
+        im = Image.blend(im, Image.new("RGB", (W, H), (236, 243, 250) if META.get("end", "snow") == "snow" else (0, 0, 0)), k)
     return im.tobytes()
 
 
@@ -178,30 +182,7 @@ def load(name):
     return np.frombuffer(raw, "<f4").reshape(-1, 2).copy()
 
 
-def soundtrack(path):
-    n = int(END * SR)
-    out = np.zeros((n, 2), "f4")
-    T = np.arange(n) / SR
-
-    def put(name, t, vol=1.0, speed=1.0, pan=0.0):
-        s = load(name)
-        if speed != 1.0:
-            i = np.arange(0, len(s) - 1, speed)
-            s = np.stack([np.interp(i, np.arange(len(s)), s[:, c]) for c in (0, 1)], 1)
-        s = s * vol * np.array([min(1, 1 - pan), min(1, 1 + pan)], "f4")
-        a = int(t * SR)
-        s = s[: max(0, n - a)]
-        out[a:a + len(s)] += s
-
-    def bed(name, keys):
-        s = load(name)
-        x = SR // 2  # overlap the ends so the loop has no click
-        r = np.linspace(0, 1, x)[:, None]
-        body = s[:-x].copy()
-        body[:x] = body[:x] * r + s[-x:] * (1 - r)
-        s = np.tile(body, (n // len(body) + 1, 1))[:n]
-        out[:] += s * np.interp(T, [k[0] for k in keys], [k[1] for k in keys])[:, None]
-
+def trap_sounds(put, bed):
     s = START
     fo, gl, wi, mm, ce, sh, iw, ha, wo, st = (s[k] for k in ("fire_out", "green_light", "walk_in", "masked_man", "ceiling", "shove", "ice_wall", "hands", "wolves", "stand"))
     hit = META["impact"]
@@ -236,6 +217,55 @@ def soundtrack(path):
     put("wolf/wolf_1", st + .1, .35, .9, .5)
     put("swing/swing_4", st + .35, .5, .6)
     put("wolf/wolf_1", st + 3.6, .6, 1.0, .1)
+
+
+def train_sounds(put, bed):
+    s = START
+    dark, rise = META["dark"], META["rise"]
+    inside, tun, end = s["seat"], s["tunnel"], s["next_stop"]
+    bed("amb_wind/amb_wind", [(0, 0), (.8, .30), (inside - .05, .34), (inside, .13), (dark - .1, .16), (dark + .2, .55), (rise, .5), (END - 1, .6), (END, 0)])
+    t, gap = 0.4, 0.74
+    while t < END - .8:  # the rail joints: two pairs of wheels, softer inside the coach
+        v = .20 if t < inside else .26 if t < dark else .42
+        for i, dt in enumerate((0, .13)):
+            put(f"thud/thud_{i + 1}", t + dt, v, .62 + .08 * i, .15 * (-1) ** i)
+        t += gap
+    for i in range(3):
+        put("pz_ok/pz_ok_1", s["phone"] + .25 + i * 1.1, .22)
+    put("boom/boom_2", dark, .55, .45)
+    for i, d in enumerate((.95, 1.15, 1.5, 2.1, 2.6)):
+        put(f"zap/zap_{i % 2 + 1}", dark + d, .16, 1.3)
+    put("zombie/zombie_1", rise - .2, .45, .7, -.3)
+    put("zombie/zombie_2", rise + .5, .55, .75, .35)
+    put("zombie/zombie_3", end + 1.8, .45, .8, -.4)
+    put("zombie/zombie_1", end + 3.7, .7, .85, .2)
+
+
+def soundtrack(path):
+    n = int(END * SR)
+    out = np.zeros((n, 2), "f4")
+    T = np.arange(n) / SR
+
+    def put(name, t, vol=1.0, speed=1.0, pan=0.0):
+        s = load(name)
+        if speed != 1.0:
+            i = np.arange(0, len(s) - 1, speed)
+            s = np.stack([np.interp(i, np.arange(len(s)), s[:, c]) for c in (0, 1)], 1)
+        s = s * vol * np.array([min(1, 1 - pan), min(1, 1 + pan)], "f4")
+        a = int(t * SR)
+        s = s[: max(0, n - a)]
+        out[a:a + len(s)] += s
+
+    def bed(name, keys):
+        s = load(name)
+        x = SR // 2  # overlap the ends so the loop has no click
+        r = np.linspace(0, 1, x)[:, None]
+        body = s[:-x].copy()
+        body[:x] = body[:x] * r + s[-x:] * (1 - r)
+        s = np.tile(body, (n // len(body) + 1, 1))[:n]
+        out[:] += s * np.interp(T, [k[0] for k in keys], [k[1] for k in keys])[:, None]
+
+    {"manali_trap": trap_sounds, "train_to_mumbai": train_sounds}[SCENE](put, bed)
     out = np.tanh(out * 0.95)
     out *= 0.89 / max(1e-6, np.abs(out).max())
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-i", "-", path], input=out.astype("<f4").tobytes(), check=True)

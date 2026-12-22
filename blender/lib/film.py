@@ -2,9 +2,11 @@
 
 Nothing is keyframed. A cutscene is a function of time: for each frame it poses the actors, moves the camera
 and renders, so any range of frames can be rendered on its own (see cutscenes/README.md)."""
+import json
 import math
 import os
 import random
+import time
 
 import bpy
 import bmesh
@@ -694,12 +696,12 @@ def drop(actor, prefix):
         bpy.data.objects.remove(o)
 
 
-def round_off(o, puff=0.0, rows=16.0, thick=0.012):
+def round_off(o, puff=0.0, rows=16.0, thick=0.012, calm=3):
     """More polygons, soft edges and (puff) the quilted rows of a down jacket."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
-    for _ in range(3):  # calm the torn hem and collar edges
+    for _ in range(calm):  # calm the torn hem and collar edges
         edge = [v for v in bm.verts if v.is_boundary]
         new = {v: sum((e.other_vert(v).co for e in v.link_edges if e.is_boundary), Vector()) / max(1, sum(e.is_boundary for e in v.link_edges)) for v in edge}
         for v, c in new.items():
@@ -801,6 +803,23 @@ def one_material(o):
         o.data.materials[i] = o.data.materials[0]
 
 
+def sky_wall(name, low, mid, high, z0, z1, strength=1.0):
+    """A glowing backdrop material that runs from the horizon colour up to the high sky."""
+    m = mat(name, (0, 0, 0), 1.0, emit=low, strength=strength)
+    nt = m.node_tree
+    geo, sep, mr, ramp = (nt.nodes.new(k) for k in ("ShaderNodeNewGeometry", "ShaderNodeSeparateXYZ", "ShaderNodeMapRange", "ShaderNodeValToRGB"))
+    mr.inputs[1].default_value, mr.inputs[2].default_value = z0, z1
+    e = ramp.color_ramp.elements
+    e[0].color, e[1].color = (*low, 1), (*high, 1)
+    e.new(0.38).color = (*mid, 1)
+    nt.links.new(geo.outputs["Position"], sep.inputs[0])
+    nt.links.new(sep.outputs["Z"], mr.inputs[0])
+    nt.links.new(mr.outputs[0], ramp.inputs[0])
+    nt.links.new(ramp.outputs[0], nt.nodes["Principled BSDF"].inputs["Emission Color"])
+    m["film_nofog"] = True
+    return m
+
+
 def cheap_light():
     """Glowing things are lit by real lights already, and ice casts no shadow: a third of the render time."""
     for m in bpy.data.materials:
@@ -886,3 +905,70 @@ def dress(ana, ash, man):
             b.inputs["Base Color"].default_value = (0.075, 0.035, 0.02, 1)
     ana.face = Face(ana, (0.36, 0.17, 0.09))
     ash.face = Face(ash, (0.42, 0.21, 0.11))
+
+
+def dress_cubbon(ana, ash, seated=False):
+    """The Cubbon Park film wardrobe: white kurta and red scarf, denim jacket. seated drops the wide kurta
+    skirt, which is a stiff ring that stands up when she sits."""
+    red = _knit("ScarfKnit", (0.62, 0.03, 0.05), 90)
+    drop(ana, "Ana_Scarf")
+    if seated:
+        for p in ("Ana_KurtaBack", "Ana_KurtaFront", "Ana_KurtaHem", "Ana_KurtaSkirt"):
+            drop(ana, p)
+    round_off(find(ana, "Ana_Kurta")[0], 0, thick=0.006)
+    neck_wrap(ana, "AnaScarf1", red, 0.092, 0.000, 0.030, 0.027, "spine_03", 0.10, 3, -0.018, 1.06, 1.0)
+    neck_wrap(ana, "AnaScarf2", red, 0.080, 0.032, 0.026, 0.023, "neck_01", 0.12, 8, -0.014, 1.03, 1.0)
+    n = ana.arm.data.bones["neck_01"].matrix_local.translation
+    for i, (x, l, a) in enumerate(((0.030, 0.25, 0.08), (0.072, 0.19, 0.18))):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=7, use_grid_fill=True)
+        for v in bm.verts:
+            k = 0.5 - v.co.z
+            v.co = Vector((v.co.x * (0.052 + 0.010 * k) + x + a * k * l, v.co.y * 0.016 - 0.112 - 0.062 * math.sin(k * 2.2) + 0.004 * math.sin(k * 9 + i), -k * l - 0.01))
+        o = obj(f"AnaTail{i}", bm, red, True)
+        o.data.transform(Matrix.Translation(n))
+        carry(ana, o, "spine_03")
+    round_off(find(ash, "Ash_Jacket")[0], 0, thick=0.012, calm=26)
+    round_off(find(ash, "Ash_Tee")[0], 0, thick=0.002)
+    drop(ash, "Ash_Collar")
+    tee = find(ash, "Ash_Tee")[0]           # the game jacket has a hole, not an opening: close it and button it up
+    tee.data.materials[0] = find(ash, "Ash_Jacket")[0].data.materials[0]
+    brass = mat("Button", (0.75, 0.52, 0.22), 0.3, 1.0)
+    sp = ash.arm.data.bones["spine_02"].matrix_local.translation
+    front = [v.co for v in tee.data.vertices if abs(v.co.x) < 0.03]
+    for k in range(4):
+        z = sp.z - 0.07 + k * 0.085
+        y = min((c.y for c in front if abs(c.z - z) < 0.03), default=sp.y - 0.12)
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=0.0095, matrix=Matrix.Translation((0, y - 0.006, z)) @ Matrix.Diagonal((1, .5, 1, 1)))
+        carry(ash, obj("AshButton", bm, brass, True), "spine_02" if k < 2 else "spine_03")
+    dm = mat("AshDenim", (0.10, 0.24, 0.48), 0.85, bump=0.25, bump_scale=60)
+    neck_wrap(ash, "AshCollar1", dm, 0.104, 0.004, 0.016, 0.034, "spine_03", 0.05, 4, 0.004, 1.14, 1.0)
+    ana.face = Face(ana, (0.36, 0.17, 0.09))
+    ash.face = Face(ash, (0.42, 0.21, 0.11))
+
+
+# ------------------------------------------------------------------ the render loop
+def render_frames(args, total, stage, cam, who):
+    """Render the chosen frames (skipping finished ones) and note where each head is, for the speech bubbles."""
+    from bpy_extras.object_utils import world_to_camera_view
+    sc = bpy.context.scene
+    frames = [int(x) for x in args.frames.split(",")] if args.frames else range(args.f0, min(args.f1, total), args.step)
+    for f in frames:
+        dst = os.path.join(args.out, f"f{f:05d}.jpg")
+        if os.path.exists(dst):
+            continue
+        t1 = time.time()
+        stage(f / FPS)
+        bpy.context.view_layer.update()
+        heads = {}
+        for n, w in who.items():
+            p = world_to_camera_view(sc, cam, w.head("Head", 0.12))
+            heads[n] = [round(p.x, 4), round(1 - p.y, 4), round(p.z, 3)]
+        with open(dst[:-4] + ".json", "w") as h:
+            json.dump(heads, h)
+        sc.render.filepath = dst + ".tmp.jpg"
+        bpy.ops.render.render(write_still=True)
+        os.replace(dst + ".tmp.jpg", dst)
+        print(f"FRAME {f} {time.time() - t1:.1f}s", flush=True)

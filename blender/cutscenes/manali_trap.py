@@ -16,7 +16,6 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import bpy  # noqa: E402
 import bmesh  # noqa: E402
-from bpy_extras.object_utils import world_to_camera_view  # noqa: E402
 from mathutils import Matrix, Vector, noise  # noqa: E402
 
 import film as F  # noqa: E402
@@ -701,22 +700,5 @@ def stage(t):
 # ------------------------------------------------------------------ render
 os.makedirs(A.out, exist_ok=True)
 meta_path = os.path.join(A.out, "meta.json")
-json.dump({"fps": F.FPS, "total": TOTAL, "shots": SHOTS, "lines": LINES, "start": {k: v[0] for k, v in START.items()}, "impact": IMPACT, "trapped": A.trapped}, open(meta_path, "w"))
-frames = [int(x) for x in A.frames.split(",")] if A.frames else range(A.f0, min(A.f1, TOTAL), A.step)
-sc = bpy.context.scene
-for f in frames:
-    dst = os.path.join(A.out, f"f{f:05d}.jpg")
-    if os.path.exists(dst):
-        continue
-    t1 = time.time()
-    stage(f / F.FPS)
-    bpy.context.view_layer.update()
-    heads = {}
-    for n, w in WHO.items():
-        p = world_to_camera_view(sc, cam, w.head("Head", 0.12))
-        heads[n] = [round(p.x, 4), round(1 - p.y, 4), round(p.z, 3)]
-    json.dump(heads, open(dst[:-4] + ".json", "w"))
-    sc.render.filepath = dst + ".tmp.jpg"
-    bpy.ops.render.render(write_still=True)
-    os.replace(dst + ".tmp.jpg", dst)
-    print(f"FRAME {f} {time.time() - t1:.1f}s", flush=True)
+json.dump({"scene": "manali_trap", "caption": "A quiet night above Manali", "end": "snow", "fps": F.FPS, "total": TOTAL, "shots": SHOTS, "lines": LINES, "start": {k: v[0] for k, v in START.items()}, "impact": IMPACT, "trapped": A.trapped}, open(meta_path, "w"))
+F.render_frames(A, TOTAL, stage, cam, WHO)
