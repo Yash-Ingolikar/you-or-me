@@ -56,10 +56,10 @@ func _ready() -> void:
 	set_quality("low")
 	set_curse(0.0)
 	set_enemy_count(16)
-	if "--bench" in OS.get_cmdline_user_args():
+	if "--bench" in Cmdline.args():
 		get_window().mode = Window.MODE_MAXIMIZED
 		start_bench()
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--shot="):
 			_shoot(arg.trim_prefix("--shot="))
 		if arg == "--auto-host":
@@ -122,7 +122,7 @@ func _build_lobby() -> void:
 
 
 func _auto_code(text: String) -> void:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--code-file=") and net.is_host and net.code != "":
 			var f := FileAccess.open(arg.trim_prefix("--code-file="), FileAccess.WRITE)
 			f.store_string(net.code)
@@ -138,7 +138,7 @@ func _auto_join(path: String) -> void:
 
 ## --shot=out.png [--curse=0.5] [--enemies=32]: save one frame and quit (for checking looks)
 func _shoot(path: String) -> void:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--curse="):
 			set_curse(float(arg.trim_prefix("--curse=")))
 		if arg.begins_with("--enemies="):
@@ -426,7 +426,7 @@ func _finish_bench() -> void:
 	set_quality("low")
 	set_enemy_count(16)
 	set_curse(0.0)
-	if "--quit-after-bench" in OS.get_cmdline_user_args():
+	if "--quit-after-bench" in Cmdline.args():
 		get_tree().quit()
 
 

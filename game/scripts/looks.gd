@@ -61,7 +61,7 @@ func dress(arena: Node3D, l: int, play_size: float, q: String) -> void:
 	var blocked := _blocked(arena)
 	_trees(blocked, hi)
 	_particles(hi)
-	if hi and l == 2 and not "--no-mirror" in OS.get_cmdline_user_args():
+	if hi and l == 2 and not "--no-mirror" in Cmdline.args():
 		_ice_mirror(arena)
 	if hi and (l == 2 or l == 3):
 		_drift(l)

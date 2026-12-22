@@ -361,7 +361,7 @@ var aim_vec := Vector2.ZERO
 
 
 func _ready() -> void:
-	if "--bench" in OS.get_cmdline_user_args() or "--spike" in OS.get_cmdline_user_args():
+	if "--bench" in Cmdline.args() or "--spike" in Cmdline.args():
 		get_tree().change_scene_to_file.call_deferred("res://scenes/spike.tscn")
 		return
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED)
@@ -418,17 +418,17 @@ func _ready() -> void:
 	add_child(sfx)
 	saved = Save.read()
 	music.set_muted(saved.mute)
-	title_on = to_title or OS.get_cmdline_user_args().is_empty() or "--title" in OS.get_cmdline_user_args()
+	title_on = to_title or Cmdline.args().is_empty() or "--title" in Cmdline.args()
 	to_title = false
 	if title_on:
 		hud.build_title(saved.furthest, Combat.LEVELS.map(func(lv): return lv.name))
 		hud.start_pressed.connect(_start_from_title)
-	net.partner_left.connect(func(): _say("Your partner left", 3.0); hud.lock_room(false))
+	net.partner_left.connect(func(): _say("Your partner left", 3.0); hud.lock_room(false); dev_partner_ok = false)  # build 23: the next partner unlocks dev mode again
 	set_quality(_start_quality())
-	if "--as-ana" in OS.get_cmdline_user_args():  # test hook (build 18): host or play solo as Ana
+	if "--as-ana" in Cmdline.args():  # test hook (build 18): host or play solo as Ana
 		hud.hero_pick = 1
 		host_hero = Combat.ANA
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg == "--auto-host":
 			host_hero = hud.hero_pick
 			net.host()
@@ -461,9 +461,9 @@ func _ready() -> void:
 			_shoot(arg.trim_prefix("--shot="))
 	if title_on:
 		return
-	if "--pause" in OS.get_cmdline_user_args():  # test hook: open the pause menu
+	if "--pause" in Cmdline.args():  # test hook: open the pause menu
 		_pause(true)
-	if "--room" in OS.get_cmdline_user_args():  # test hook: open the room screen
+	if "--room" in Cmdline.args():  # test hook: open the room screen
 		hud.show_room(true)
 	_announce("%s  ·  Stage 1 of %d" % [Combat.LEVELS[arena_level].name, combat.stages.size()], combat.stages[0].name, 3.0)
 	_story_intro(arena_level)
@@ -536,9 +536,9 @@ func _on_partner() -> void:
 		if from_title and pick != arena_level:  # the host's title pick decides where you start together
 			_go_level(pick)
 		combat.reset()  # start the stage together
-		if "--camp" in OS.get_cmdline_user_args():  # test hook: meet at the campfire
+		if "--camp" in Cmdline.args():  # test hook: meet at the campfire
 			combat.start_campfire()
-		for arg in OS.get_cmdline_user_args():  # test hook: meet at stage N
+		for arg in Cmdline.args():  # test hook: meet at stage N
 			if arg.begins_with("--stage="):
 				combat.dev("stage" + arg.trim_prefix("--stage="))
 			elif arg.begins_with("--dev="):
@@ -546,7 +546,7 @@ func _on_partner() -> void:
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
 	if not is_client():  # build 20: the host says whether this start gets the opening film, on both PCs
 		var fresh := from_title and arena_level == 0 and combat.state == "fight" and combat.stage == 0
-		for arg in OS.get_cmdline_user_args():
+		for arg in Cmdline.args():
 			if arg == "--camp" or arg.begins_with("--stage=") or arg.begins_with("--dev="):
 				fresh = false
 		_open_story.rpc(arena_level, fresh)
@@ -589,7 +589,7 @@ func _snap(data: Array) -> void:
 func _events(evs: Array) -> void:
 	stats.events += evs.size()
 	for ev in evs:
-		if String(ev[0]) == "level" and "--lose-level-event" in OS.get_cmdline_user_args():
+		if String(ev[0]) == "level" and "--lose-level-event" in Cmdline.args():
 			continue  # test hook: the worst case, the level message never arrives
 		_fx(ev)
 
@@ -1791,7 +1791,7 @@ func _fx(ev: Array) -> void:
 		"level":
 			if is_client():  # build 23 fix: the old campfire snapshot pulled this PC back to the fire (Yash: one of us stayed behind)
 				snap_wait = int(ev[1])
-				if "--lose-snaps" in OS.get_cmdline_user_args():
+				if "--lose-snaps" in Cmdline.args():
 					lose_snaps = 30
 				if snap.size() > 31:
 					snap = snap.duplicate()
@@ -3566,7 +3566,7 @@ func _load_arena(l: int) -> Dictionary:
 			o.shadow_enabled = false
 			arena.add_child(o)
 	var t_looks := Time.get_ticks_msec()
-	if not "--no-looks" in OS.get_cmdline_user_args():  # test hook: the maps as they were before build 21
+	if not "--no-looks" in Cmdline.args():  # test hook: the maps as they were before build 21
 		looks.dress(arena, l, float(out.play), quality)
 	print("timing: arena %d loaded in %d ms, looks %d ms" % [l, t_looks - t_arena0, Time.get_ticks_msec() - t_looks])
 	looks.play = float(out.play)
@@ -3731,7 +3731,7 @@ func _pool_take(kind: int) -> Dictionary:
 
 func set_quality(q: String) -> void:
 	quality = q
-	if looks and arena and not "--no-looks" in OS.get_cmdline_user_args():
+	if looks and arena and not "--no-looks" in Cmdline.args():
 		looks.dress(arena, arena_level, looks.play, q)
 	var vp := get_viewport()
 	if q == "low":
@@ -4237,7 +4237,7 @@ func _draw_story(delta: float) -> void:
 		vrole = ""
 		hud.clear_villain_slots()
 		_update_slots()
-	if st == "ending" and autoplay and "--another" in OS.get_cmdline_user_args() and not another_sent:
+	if st == "ending" and autoplay and "--another" in Cmdline.args() and not another_sent:
 		another_t += delta  # test hook: "Play another ending" a few seconds into the credits
 		if another_t > 4.0:
 			another_sent = true
@@ -4518,7 +4518,7 @@ func _lineup() -> void:
 
 
 func _auto_code() -> void:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--code-file=") and net.is_host and net.code != "":
 			var f := FileAccess.open(arg.trim_prefix("--code-file="), FileAccess.WRITE)
 			f.store_string(net.code)
@@ -4535,10 +4535,10 @@ func _auto_join(path: String) -> void:
 ## --shot=out.png [--shot-after=8]: save one frame after a few seconds of play, then quit
 func _shoot(path: String) -> void:
 	var wait := 8.0
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--shot-after="):
 			wait = float(arg.trim_prefix("--shot-after="))
-	var args := OS.get_cmdline_user_args()
+	var args := Cmdline.args()
 	if "--shot-boss" in args:  # wait for the brute first, then the usual wait
 		while not enemy_views.values().any(func(v): return Combat.KINDS[v.kind].get("boss", false)):
 			await get_tree().process_frame
@@ -4643,7 +4643,7 @@ func _shoot(path: String) -> void:
 		combat.heroes[me()].cool = 0.0
 		combat.act(me(), _weapons(me()).back(), shot_aim)
 		await get_tree().create_timer(0.09).timeout
-	if "--shot-windup" in OS.get_cmdline_user_args():  # show a long wind-up marker on the first enemy
+	if "--shot-windup" in Cmdline.args():  # show a long wind-up marker on the first enemy
 		for id in enemy_views:
 			var v: Dictionary = enemy_views[id]
 			enemy_views.erase(id)  # a frozen copy placed in front of Ash, for the picture only
@@ -4695,7 +4695,7 @@ var cut_after := Callable()     # what to show when it ends (the story card)
 ## Plays a video full screen on this PC. False when this build has no such video (then the caller
 ## shows its story card instead). Both PCs get the same event, so both start it together.
 func _play_cut(path: String, after: Callable) -> bool:
-	if "--no-cuts" in OS.get_cmdline_user_args() or not ResourceLoader.exists(path):
+	if "--no-cuts" in Cmdline.args() or not ResourceLoader.exists(path):
 		return false
 	var t_cut := Time.get_ticks_msec()
 	var stream := load(path) as VideoStream
@@ -4727,7 +4727,7 @@ func _cut_frame(delta: float) -> void:
 
 
 func _shot_waits_cut() -> bool:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--shot-cut="):
 			return true
 	return false
@@ -4941,7 +4941,7 @@ func _steps() -> void:
 ## Build 21: a graphics card (Yash's GTX) starts on high, a laptop's built-in graphics on low. F1 still switches.
 ## --quality=low|high is a test hook.
 func _start_quality() -> String:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--quality="):
 			return arg.trim_prefix("--quality=")
 	return "high" if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else "low"

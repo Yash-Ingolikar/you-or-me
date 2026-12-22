@@ -23,7 +23,7 @@ var _trying := false  # a host/join is under way (so a never-opened socket is a 
 
 
 func _ready() -> void:
-	for arg in OS.get_cmdline_user_args():
+	for arg in Cmdline.args():
 		if arg.begins_with("--server="):
 			server = arg.trim_prefix("--server=")
 	var f := OS.get_executable_path().get_base_dir().path_join("server.txt")
