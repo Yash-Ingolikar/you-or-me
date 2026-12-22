@@ -710,6 +710,8 @@ def carry(actor, o, bone):
 def sync(actor):
     for o, bone, inv in getattr(actor, "props", ()):
         o.matrix_world = actor.arm.matrix_world @ actor.arm.pose.bones[bone].matrix @ inv
+    if getattr(actor, "skirt", None):
+        actor.skirt.update()
 
 
 def find(actor, prefix):
@@ -777,6 +779,84 @@ def neck_wrap(actor, name, material, r, z, thick, tall, bone="neck_01", lump=0.1
     o.data.transform(Matrix.Translation((n.x, n.y + y, n.z + z)))
     carry(actor, o, bone)
     return o
+
+
+class Skirt:
+    """The kurta below the waist as one cloth: it hangs from the hips and is pushed out by the legs, so there
+    are no seams or holes when she walks, runs or turns."""
+    SEGS, ROWS = 72, 26
+
+    def __init__(self, actor, top, cloth, trim, z0=0.80, z1=0.37, hem=(0.215, 0.185)):
+        self.a, self.z0, self.z1 = actor, z0, z1
+        B = actor.arm.data.bones
+        self.inv = {b: B[b].matrix_local.inverted() for b in ("pelvis", "spine_01")}
+        self.dirs = [(math.cos(k / self.SEGS * math.tau), math.sin(k / self.SEGS * math.tau)) for k in range(self.SEGS)]
+        pts = [v.co for v in top.data.vertices if abs(v.co.x) < 0.22]
+        cy = sum(p.y for p in pts if p.z < z0) / max(1, sum(p.z < z0 for p in pts))
+        self.cy = cy
+        self.zs = [mix(z0, z1, i / (self.ROWS - 1)) for i in range(self.ROWS)]
+        self.base = []
+        zlow = min(p.z for p in pts) + 0.03
+        for z in self.zs:
+            near = [p for p in pts if abs(p.z - max(z, zlow)) < 0.022]
+            row = [max(p.x * c + (p.y - cy) * s for p in near) for c, s in self.dirs]
+            k = 0.0 if z > zlow else (zlow - z) / (zlow - z1)
+            off = 0.014 * smooth(0, 0.07, z0 - z) - 0.002
+            self.base.append([mix(b + off, max(b + off, math.hypot(hem[0] * c, hem[1] * s)), k ** 0.8) for b, (c, s) in zip(row, self.dirs)])
+        faces, mats = [], []
+        for i in range(self.ROWS - 1):
+            for k in range(self.SEGS):
+                n = (k + 1) % self.SEGS
+                faces.append((i * self.SEGS + k, (i + 1) * self.SEGS + k, (i + 1) * self.SEGS + n, i * self.SEGS + n))
+                mats.append(1 if i >= self.ROWS - 3 else 0)
+        me = bpy.data.meshes.new(actor.name + "Skirt")
+        me.from_pydata([(0, 0, 0)] * (self.ROWS * self.SEGS), [], faces)
+        me.materials.append(cloth)
+        me.materials.append(trim)
+        me.polygons.foreach_set("material_index", mats)
+        me.polygons.foreach_set("use_smooth", [True] * len(faces))
+        self.o = bpy.data.objects.new(actor.name + "Skirt", me)
+        bpy.context.scene.collection.objects.link(self.o)
+        actor.objs.append(self.o)
+
+    def update(self):
+        P = self.a.arm.pose.bones
+        hip, spine = P["pelvis"].matrix @ self.inv["pelvis"], P["spine_01"].matrix @ self.inv["spine_01"]
+        back = hip.inverted()
+        legs = []
+        for sd in ("l", "r"):
+            j = [back @ P[f"{b}_{sd}"].head for b in ("thigh", "calf", "foot")]
+            for a, b, ra, rb in ((j[0], j[1], 0.095, 0.086), (j[1], j[2], 0.086, 0.060)):
+                legs += [(a.lerp(b, i / 9), mix(ra, rb, i / 9)) for i in range(10)]
+        R = []
+        for i, z in enumerate(self.zs):
+            row = list(self.base[i])
+            if z < 0.77:
+                for p, rad in legs:
+                    w = 1 - smooth(0.02, 0.09, abs(p.z - z))
+                    if w > 0:
+                        for k, (c, s) in enumerate(self.dirs):
+                            need = p.x * c + (p.y - self.cy) * s + rad + 0.012
+                            if need > row[k]:
+                                row[k] = mix(row[k], need, w)
+            if i and z < 0.72:      # below a raised knee the cloth hangs, it does not curl back in
+                row = [max(a, b - 0.004) for a, b in zip(row, R[i - 1])]
+            R.append(row)
+        floor = [list(row) for row in R]
+        for _ in range(3):      # cloth has no sharp dents: even out along and round, but keep the waist
+            R = [R[0]] + [[(R[i - 1][k] + R[i][k] * 2 + R[min(i + 1, self.ROWS - 1)][k] + R[i][k - 1] + R[i][(k + 1) % self.SEGS]) / 6 for k in range(self.SEGS)] for i in range(1, self.ROWS)]
+            R = [[max(a, b - 0.006) for a, b in zip(u, v)] for u, v in zip(R, floor)]
+        co = []
+        for i, z in enumerate(self.zs):
+            q = i / (self.ROWS - 1)
+            w = smooth(0.70, self.z0, z)
+            for k, (c, s) in enumerate(self.dirs):
+                f = 1 + 0.045 * q * q * math.sin(k / self.SEGS * math.tau * 9 + 0.8 * math.sin(q * 3))
+                v = Vector((c * R[i][k] * f, self.cy + s * R[i][k] * f, z))
+                co += list((hip @ v).lerp(spine @ v, w))
+        self.o.data.vertices.foreach_set("co", co)
+        self.o.data.update()
+        self.o.matrix_world = self.a.arm.matrix_world
 
 
 class Face:
@@ -954,9 +1034,11 @@ def dress_cubbon(ana, ash, seated=False, open_jacket=False):
     for full-length shots; otherwise the jacket is buttoned."""
     red = _knit("ScarfKnit", (0.62, 0.03, 0.05), 90)
     drop(ana, "Ana_Scarf")
-    if seated:
-        for p in ("Ana_KurtaBack", "Ana_KurtaFront", "Ana_KurtaHem", "Ana_KurtaSkirt"):
-            drop(ana, p)
+    for p in ("Ana_KurtaBack", "Ana_KurtaFront", "Ana_KurtaHem", "Ana_KurtaSkirt"):
+        drop(ana, p)
+    if not seated:
+        top = find(ana, "Ana_Kurta")[0]
+        ana.skirt = Skirt(ana, top, mat("KurtaCotton", (0.80, 0.77, 0.72), 0.9, bump=0.12, bump_scale=70), mat("KurtaGold", (0.72, 0.50, 0.18), 0.6))
     round_off(find(ana, "Ana_Kurta")[0], 0, thick=0.006)
     neck_wrap(ana, "AnaScarf1", red, 0.092, 0.000, 0.030, 0.027, "spine_03", 0.10, 3, -0.018, 1.06, 1.0)
     neck_wrap(ana, "AnaScarf2", red, 0.080, 0.032, 0.026, 0.023, "neck_01", 0.12, 8, -0.014, 1.03, 1.0)
@@ -981,6 +1063,10 @@ def dress_cubbon(ana, ash, seated=False, open_jacket=False):
         bm.to_mesh(me)
         bm.free()
     round_off(find(ash, "Ash_Jacket")[0], 0, thick=0.012, calm=26)
+    tee = find(ash, "Ash_Tee")[0].data      # tuck the shirt inside the trousers
+    nrm = [v.normal.copy() for v in tee.vertices]
+    for v, n in zip(tee.vertices, nrm):
+        v.co -= n * 0.016 * (1 - smooth(0.750, 0.785, v.co.z))
     round_off(find(ash, "Ash_Tee")[0], 0, thick=0.002)
     drop(ash, "Ash_Collar")
     if not open_jacket:
