@@ -761,6 +761,15 @@ class Face:
         self.eyes = find(actor, "Eyes")[0]
         self.b0 = [v.co.copy() for v in self.brow.data.vertices]
         self.e0 = [v.co.copy() for v in self.eyes.data.vertices]
+        head = max((o for o in actor.meshes if o.name.lower().startswith("superhero") or "Superhero" in o.data.materials[0].name), key=lambda o: len(o.data.vertices))
+        mz = sum(p.z for p in self.e0) / len(self.e0) - 0.083     # the line of the lips
+        self.skin, self.h0 = head.data, [v.co.copy() for v in head.data.vertices]
+        self.smiled = 0.0
+        self.lip = []       # (vertex, side, pull towards the corner of the mouth)
+        for i, p in enumerate(self.h0):
+            w = math.exp(-((abs(p.x) - 0.027) / 0.013) ** 2 - ((p.z - mz) / 0.016) ** 2)
+            if w > 0.02 and p.y < -0.05:
+                self.lip.append((i, 1 if p.x > 0 else -1, w))
         self.c = {}
         for s in (1, -1):
             pts = [p for p in self.e0 if p.x * s > 0]
@@ -777,8 +786,13 @@ class Face:
             carry(actor, o, "Head")
             self.lids.append(o)
 
-    def set(self, t, worry=0.0, look=(0.0, 0.0), seed=0.0, shut=False, anger=0.0):
+    def set(self, t, worry=0.0, look=(0.0, 0.0), seed=0.0, shut=False, anger=0.0, smile=0.0):
         """look: degrees to the actor's left and up."""
+        if smile != self.smiled:
+            for i, s, w in self.lip:
+                self.skin.vertices[i].co = self.h0[i] + Vector((s * 0.004, 0.002, 0.0085)) * w * smile
+            self.skin.update()
+            self.smiled = smile
         co = []
         for p in self.b0:
             inner = max(0.0, 1 - abs(p.x) / 0.055)
@@ -907,9 +921,10 @@ def dress(ana, ash, man):
     ash.face = Face(ash, (0.42, 0.21, 0.11))
 
 
-def dress_cubbon(ana, ash, seated=False):
+def dress_cubbon(ana, ash, seated=False, open_jacket=False):
     """The Cubbon Park film wardrobe: white kurta and red scarf, denim jacket. seated drops the wide kurta
-    skirt, which is a stiff ring that stands up when she sits."""
+    skirt, which is a stiff ring that stands up when she sits. open_jacket: his white tee shows down the front,
+    for full-length shots; otherwise the jacket is buttoned."""
     red = _knit("ScarfKnit", (0.62, 0.03, 0.05), 90)
     drop(ana, "Ana_Scarf")
     if seated:
@@ -929,20 +944,30 @@ def dress_cubbon(ana, ash, seated=False):
         o = obj(f"AnaTail{i}", bm, red, True)
         o.data.transform(Matrix.Translation(n))
         carry(ana, o, "spine_03")
+    if open_jacket:
+        me = find(ash, "Ash_Jacket")[0].data
+        mid = sum(v.co.y for v in me.vertices) / len(me.vertices)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        gone = [f for f in bm.faces if abs(f.calc_center_median().x) < 0.058 and f.calc_center_median().y < mid - 0.02 and f.normal.y < -0.2]
+        bmesh.ops.delete(bm, geom=gone, context="FACES")
+        bm.to_mesh(me)
+        bm.free()
     round_off(find(ash, "Ash_Jacket")[0], 0, thick=0.012, calm=26)
     round_off(find(ash, "Ash_Tee")[0], 0, thick=0.002)
     drop(ash, "Ash_Collar")
-    tee = find(ash, "Ash_Tee")[0]           # the game jacket has a hole, not an opening: close it and button it up
-    tee.data.materials[0] = find(ash, "Ash_Jacket")[0].data.materials[0]
-    brass = mat("Button", (0.75, 0.52, 0.22), 0.3, 1.0)
-    sp = ash.arm.data.bones["spine_02"].matrix_local.translation
-    front = [v.co for v in tee.data.vertices if abs(v.co.x) < 0.03]
-    for k in range(4):
-        z = sp.z - 0.07 + k * 0.085
-        y = min((c.y for c in front if abs(c.z - z) < 0.03), default=sp.y - 0.12)
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=0.0095, matrix=Matrix.Translation((0, y - 0.006, z)) @ Matrix.Diagonal((1, .5, 1, 1)))
-        carry(ash, obj("AshButton", bm, brass, True), "spine_02" if k < 2 else "spine_03")
+    if not open_jacket:
+        tee = find(ash, "Ash_Tee")[0]           # the game jacket has a hole, not an opening: close it and button it up
+        tee.data.materials[0] = find(ash, "Ash_Jacket")[0].data.materials[0]
+        brass = mat("Button", (0.75, 0.52, 0.22), 0.3, 1.0)
+        sp = ash.arm.data.bones["spine_02"].matrix_local.translation
+        front = [v.co for v in tee.data.vertices if abs(v.co.x) < 0.03]
+        for k in range(4):
+            z = sp.z - 0.07 + k * 0.085
+            y = min((c.y for c in front if abs(c.z - z) < 0.03), default=sp.y - 0.12)
+            bm = bmesh.new()
+            bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=8, radius=0.0095, matrix=Matrix.Translation((0, y - 0.006, z)) @ Matrix.Diagonal((1, .5, 1, 1)))
+            carry(ash, obj("AshButton", bm, brass, True), "spine_02" if k < 2 else "spine_03")
     dm = mat("AshDenim", (0.10, 0.24, 0.48), 0.85, bump=0.25, bump_scale=60)
     neck_wrap(ash, "AshCollar1", dm, 0.104, 0.004, 0.016, 0.034, "spine_03", 0.05, 4, 0.004, 1.14, 1.0)
     ana.face = Face(ana, (0.36, 0.17, 0.09))

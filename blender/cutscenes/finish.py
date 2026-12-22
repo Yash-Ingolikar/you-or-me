@@ -186,7 +186,7 @@ def trap_sounds(put, bed):
     s = START
     fo, gl, wi, mm, ce, sh, iw, ha, wo, st = (s[k] for k in ("fire_out", "green_light", "walk_in", "masked_man", "ceiling", "shove", "ice_wall", "hands", "wolves", "stand"))
     hit = META["impact"]
-    bed("amb_fire/amb_fire", [(0, 0), (1, .45), (fo - .1, .5), (fo, .9), (fo + .9, .8), (fo + 1.7, 0), (END, 0)])
+    bed("amb_fire/amb_fire", [(0, 0), (1, 1.5), (fo - .1, 1.5), (fo, 2.4), (fo + .9, 2.2), (fo + 1.7, 0), (END, 0)])
     bed("amb_wind/amb_wind", [(0, 0), (1, .16), (fo, .18), (fo + 1.3, .95), (gl + 4.3, .85), (wi, .5), (wi + 4, .32), (mm, .22), (sh, .25), (wo - .1, .22), (wo, .55), (st, .35), (END - .8, .5), (END, 0)])
     put("poof/poof_3", fo + 1.35, .7, .7)
     put("portal/portal_1", gl + .1, .28, .55)
@@ -241,6 +241,37 @@ def train_sounds(put, bed):
     put("zombie/zombie_1", end + 3.7, .7, .85, .2)
 
 
+def park_sounds(put, bed):
+    s = START
+    grab, cur, rise = META["grab"], META["curse"], META["rise"]
+    run, dark, jog, rdy = s["runaway"], s["dark"], s["jogger"], s["ready"]
+    bed("amb_crowd/amb_crowd", [(0, 0), (1.5, .22), (s["walk"], .16), (grab, .16), (cur - .2, .12), (cur + .6, 0), (END, 0)])
+    bed("amb_wind/amb_wind", [(0, 0), (1.5, .05), (cur - .2, .06), (cur + .9, .55), (dark + 1.5, .34), (rdy, .30), (END - 1, .42), (END, 0)])
+    for i in range(int(s["photo"] / .667)):   # their steps on gravel
+        put(f"thud/thud_{i % 4 + 1}", .35 + i * .667, .05 if i * .667 < s["walk"] else .11, 1.7, -.15 if i % 2 else .15)
+    put("pickup/pickup_1", s["photo"] + 2.7, .30, 1.3)      # the photo
+    for i in range(20):                                    # the thief's running feet: near, past, away
+        t = grab - 1.9 + i * .28
+        put(f"thud/thud_{i % 4 + 1}", t, .50 * max(.12, 1 - abs(t - grab) / 2.2), 1.35, .3)
+    put("swing/swing_2", grab - .08, .7, 1.1, .3)
+    for i in range(9):
+        put(f"thud/thud_{i % 4 + 1}", run + 1.0 + i * .27, .20, 1.5, -.2 if i % 2 else .2)
+    put("villain/villain_1", s["watcher"] + .5, .35, .62)
+    put("portal/portal_1", cur - .15, .7, .55)
+    put("boom/boom_2", cur + .1, .9, .45)
+    put("poof/poof_3", cur + .4, .6, .55)
+    for i, t in enumerate((1.2, 1.35, 1.75)):               # the lamps stutter on
+        put(f"zap/zap_{i % 2 + 1}", dark + t, .18, 1.4)
+    for i in range(5):
+        put(f"thud/thud_{i % 4 + 1}", jog + .1 + i * .3, .22, 1.4)
+    put("zombie/zombie_2", rise - .1, .8, .8)
+    put("boom/boom_1", rise, .35, .5)
+    put("swing/swing_1", rdy + .15, .45, .8, -.2)
+    put("card/card_1", rdy + 2.5, .6, 1.0, .2)
+    put("zombie/zombie_1", rdy + 1.8, .4, .75, -.4)
+    put("zombie/zombie_3", rdy + 4.7, .7, .8, .4)
+
+
 def soundtrack(path):
     n = int(END * SR)
     out = np.zeros((n, 2), "f4")
@@ -265,7 +296,7 @@ def soundtrack(path):
         s = np.tile(body, (n // len(body) + 1, 1))[:n]
         out[:] += s * np.interp(T, [k[0] for k in keys], [k[1] for k in keys])[:, None]
 
-    {"manali_trap": trap_sounds, "train_to_mumbai": train_sounds}[SCENE](put, bed)
+    {"manali_trap": trap_sounds, "train_to_mumbai": train_sounds, "cubbon_morning": park_sounds}[SCENE](put, bed)
     out = np.tanh(out * 0.95)
     out *= 0.89 / max(1e-6, np.abs(out).max())
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-i", "-", path], input=out.astype("<f4").tobytes(), check=True)

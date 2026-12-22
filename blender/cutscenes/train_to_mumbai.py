@@ -52,7 +52,7 @@ cam = F.setup((int(1280 * A.scale), int(720 * A.scale)), A.samples)
 ana = F.Actor("characters/ana.glb", ["Idle_Loop", "Sitting_Idle_Loop"], "Ana")
 ash = F.Actor("characters/ash.glb", ["Idle_Loop", "Sitting_Idle_Loop"], "Ash")
 crowd = [F.Actor("characters/zombie_commuter.glb", ["Zombie_Idle_Loop"], f"Commuter{i}") for i in range(4)]
-F.dress_cubbon(ana, ash, seated=True)
+F.dress_cubbon(ana, ash, seated=True, open_jacket=True)
 SHIRTS = [(0.50, 0.56, 0.66), (0.62, 0.52, 0.40), (0.36, 0.48, 0.44), (0.55, 0.40, 0.42)]
 EYES = []
 for i, z in enumerate(crowd):
