@@ -785,13 +785,6 @@ def speaking(who, shot, u):
     return any(s == shot and w == who and a <= u <= b for s, a, b, w, _ in LINES)
 
 
-def hold_hands(l_who, r_who, at_, k=1.0):
-    """l_who gives the right hand, r_who the left; both face the same way or each other."""
-    at_ = Vector(at_)
-    l_who.reach("r", at_ + Vector((-0.03, 0, 0.02)), k, fingers=(0.25, 0, -1), palm=(1, 0, 0))
-    r_who.reach("l", at_ + Vector((0.03, 0, 0.02)), k, fingers=(-0.25, 0, -1), palm=(-1, 0, 0))
-
-
 def face_each(t, gap=0.36, y=None, lean=0.0):
     """Ana on the left of the picture, Ash on the right, turned to each other."""
     y = HP.y if y is None else y
@@ -954,8 +947,12 @@ def stage(t):
     elif name == "ask":
         giant(t, 1.0, 12, -2)
         talk(man, t, s_man, 1.6)
-        face_each(t, 0.40)
-        hold_hands(ana, ash, HP + Vector((0, 0.10, 0.70)))
+        face_each(t, 0.33)
+        mid = HP + Vector((0, -0.16, 0.86))          # still holding on, as in the shot before
+        ana.reach("r", mid + Vector((-0.055, 0, -0.02)), 1.0, fingers=(1, 0, 0.30), palm=(0.1, 0.8, 0.5))
+        ash.reach("l", mid + Vector((0.060, -0.035, 0.01)), 1.0, fingers=(-1, 0.1, 0.20), palm=(-0.1, 0.9, -0.4))
+        ana.fist("r", 14)
+        ash.fist("l", 24)
         for w in (ana, ash):
             w.face.set(t, worry=1.0)
         lamp(key, HP + Vector((-2.4, -1.2, 2.2)), HP + Vector((0, 0, 1.1)), 60)
