@@ -687,11 +687,12 @@ for who in (ana, ash):                # their own eyes can be lit green by the c
 
 # ---- lights
 if not DAWN:                          # the storm light on the gate tower, so the place can be read
-    F.light("AREA", (-26, 14, 20), 9000, (0.45, 0.62, 0.95), 12, (0, 44, 14))
+    F.light("AREA", (-26, 14, 20), 9000, (0.45, 0.62, 0.95), 12, (0, 44, 14)).visible_glossy = False    # no water-like glare on the wall
     F.light("AREA", (20, 26, 3), 1500, (1.0, 0.50, 0.20), 6, (4, 44, 8))
 sun = F.light("SUN", (0, 0, 20), 0.0, (0.60, 0.74, 1.0), 0.2, (0, 0, 0))
 sun.rotation_euler = (Vector((0.45, -0.75, -0.9))).to_track_quat("-Z", "Y").to_euler()    # from behind the fort, over the left shoulder
 bolt = F.light("SUN", (0, 0, 20), 0.0, (0.80, 0.88, 1.0), 0.05, (0, 0, 0))
+sun.visible_glossy = False           # else the moonlight gleams on the wet hilltops like something floating in the sky
 bolt.rotation_euler = (Vector((-0.5, 0.35, -0.8))).to_track_quat("-Z", "Y").to_euler()
 key, fill, rim = (F.light("AREA", (0, 0, 3), 0, c_, s_, (0, 0, 0)) for c_, s_ in (((0.78, 0.86, 1.0), 1.4), ((1.0, 0.60, 0.32), 1.6), ((0.55, 0.75, 1.0), 1.0)))
 glow = F.light("POINT", GP + Vector((0, -1.6, 1.8)), 0, (0.2, 1.0, 0.4), 0.5)
