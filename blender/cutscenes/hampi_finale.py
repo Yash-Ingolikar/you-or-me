@@ -181,6 +181,11 @@ def dress_ana(a):
     F.round_off(top, 0, thick=0.004)
     F.round_off(F.find(a, "Ana_Plate")[0], 0, thick=0.010, calm=20)
     belt(a, F.find(a, "Ana_Plate") + [top], 0.79)
+    bm = bmesh.new()                                      # no cloth under the middle of the breastplate, so none can poke through
+    bm.from_mesh(top.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if 0.85 < f.calc_center_median().z < 1.14 and abs(f.calc_center_median().x) < 0.125], context="FACES")
+    bm.to_mesh(top.data)
+    bm.free()
     nrm = [v.normal.copy() for v in top.data.vertices]    # the cloth stays under the breastplate when she bends
     for v, n in zip(top.data.vertices, nrm):
         z = v.co.z
@@ -624,7 +629,15 @@ def ghost_mat():
     L(ad.outputs[0], fade.inputs[0])
     L(bk.outputs[0], fade.inputs[1])
     L(fade.outputs[0], last.inputs[0])
-    L(last.outputs[0], ms.inputs[0])
+    thin, keep = N("ShaderNodeAttribute"), N("ShaderNodeMath")      # the veil thins out towards its hem
+    thin.attribute_name = "thin"
+    keep.operation, keep.inputs[1].default_value, keep.inputs[2].default_value = "MULTIPLY_ADD", -1.0, 1.0
+    veil = N("ShaderNodeMath")
+    veil.operation = "MULTIPLY"
+    L(thin.outputs["Fac"], keep.inputs[0])
+    L(last.outputs[0], veil.inputs[0])
+    L(keep.outputs[0], veil.inputs[1])
+    L(veil.outputs[0], ms.inputs[0])
     L(tr.outputs[0], ms.inputs[1])
     L(em.outputs[0], ms.inputs[2])
     L(ms.outputs[0], out.inputs["Surface"])
@@ -632,14 +645,95 @@ def ghost_mat():
     return m, last
 
 
+class Veil:
+    """A spirit has no legs: from the belt down it is one soft veil with a wavy hem that floats and trails behind."""
+    SEGS, ROWS, LONG = 96, 32, 0.52
+
+    def __init__(self, actor, m):
+        self.a, self.t, self.over, self.trail = actor, 0.0, 0.0, 0.14
+        n, rows = self.SEGS, self.ROWS
+        me = bpy.data.meshes.new(actor.name + "Veil")
+        me.from_pydata([(0, 0, 0)] * (n * rows), [], [(i * n + k, (i + 1) * n + k, (i + 1) * n + (k + 1) % n, i * n + (k + 1) % n) for i in range(rows - 1) for k in range(n)])
+        me.materials.append(m)
+        me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+        me.attributes.new("thin", "FLOAT", "POINT").data.foreach_set("value", [0.55 * (i / (rows - 1)) if i < rows - 2 else -0.9 for i in range(rows) for _ in range(n)])
+        self.o = bpy.data.objects.new(actor.name + "Veil", me)
+        self.o.visible_shadow = False
+        bpy.context.scene.collection.objects.link(self.o)
+        actor.objs.append(self.o)
+        self.inv = actor.arm.data.bones["pelvis"].matrix_local.inverted()
+
+    def path(self, s, t):
+        """How far forward and down the middle of the veil is after s metres of cloth."""
+        q = s / self.LONG
+        fwd = self.over * (1 - math.exp(-2.2 * s / self.over)) if self.over else -self.trail * q * q
+        down = s if not self.over else max(0.0, s - self.over * 0.75 * (1 - math.exp(-2.2 * s / self.over)))
+        return Vector((0.045 * q * q * math.sin(t * 1.7 - q * 3.0), -fwd, -down))
+
+    def update(self):
+        t, n = self.t, self.SEGS
+        for f in GFADES:
+            f.inputs[0].default_value = GFADE.inputs[1].default_value
+        A = self.a.arm.matrix_world
+        W = A @ self.a.arm.pose.bones["pelvis"].matrix @ self.inv
+        top = W @ Vector((0, 0.0, 0.80))
+        turn = A.to_3x3().normalized()
+        co = []
+        for i in range(self.ROWS):
+            q = i / (self.ROWS - 1)
+            rx, ry = 0.142 + 0.075 * smooth(0, 0.7, q), 0.108 + 0.085 * smooth(0, 0.7, q)
+            for k in range(n):
+                th = k / n * math.tau
+                hem = 1 + q * (0.17 * math.sin(6 * th + 0.9 * t) + 0.07 * math.sin(2 * th - 0.7 * t))
+                s = q * self.LONG * hem
+                c = self.path(s, t)
+                d = Vector((0, 0, -1)).lerp((self.path(s + 0.01, t) - c).normalized(), smooth(0, 0.25, q)).normalized()
+                side = Vector((1, 0, 0))
+                up = side.cross(d).normalized()
+                r = 1 + 0.11 * q * math.sin(7 * th + 0.7 * math.sin(t * 0.9) + 2 * q)
+                co += list(top + turn @ (c + side * math.cos(th) * rx * r + up * math.sin(th) * ry * r * (1 + 0.95 * min(0.0, d.y) if math.sin(th) < 0 else 1)))     # over a lap it lies flat
+        self.o.data.vertices.foreach_set("co", co)
+        self.o.data.update()
+
+
+GFADES = []
+
+
+def solid_when_there(m):
+    """Eyes and brows stay solid on the spirit, so its face can be read; they come and go with the rest of it."""
+    m = m.copy()
+    nt = m.node_tree
+    out = next(n for n in nt.nodes if n.type == "OUTPUT_MATERIAL")
+    was = out.inputs["Surface"].links[0].from_socket
+    mix_, tr, f = (nt.nodes.new(k) for k in ("ShaderNodeMixShader", "ShaderNodeBsdfTransparent", "ShaderNodeMath"))
+    f.operation, f.inputs[1].default_value = "MULTIPLY", 0.92
+    nt.links.new(f.outputs[0], mix_.inputs[0])
+    nt.links.new(tr.outputs[0], mix_.inputs[1])
+    nt.links.new(was, mix_.inputs[2])
+    nt.links.new(mix_.outputs[0], out.inputs["Surface"])
+    GFADES.append(f)
+    return m
+
+
 ghost = None
 if FILM in ("sacrifice", "farewell"):
     ghost = hero(G)
     GM, GFADE = ghost_mat()
+    if getattr(ghost, "skirt", None):
+        ghost.objs.remove(ghost.skirt.o)
+        bpy.data.objects.remove(ghost.skirt.o)
+    for o in ghost.meshes:            # no legs, and no layers under the armour to show through
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        under = "Plate" not in o.name and "Pauldron" not in o.name
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces for c in (f.calc_center_median(),) if (abs(c.x) < 0.24 and c.z < 0.79) or (under and abs(c.x) < 0.15 and c.z < 1.10)], context="FACES_ONLY")     # the points stay: the face counts on their order
+        bm.to_mesh(o.data)
+        bm.free()
+    ghost.skirt = Veil(ghost, GM)
     for o in ghost.objs:
         if o.type == "MESH":
             for i in range(len(o.data.materials)):
-                o.data.materials[i] = GM
+                o.data.materials[i] = solid_when_there(o.data.materials[i]) if o in (ghost.face.eyes, ghost.face.brow) else GM
             o.modifiers.remove(o.modifiers["Thick"]) if "Thick" in o.modifiers else None
             o.visible_shadow = False
     CAST.append(ghost)
@@ -761,9 +855,6 @@ for who in (ana, ash):                # their own eyes can be lit green by the c
 if not DAWN:                          # the storm light on the gate tower, so the place can be read
     F.light("AREA", (-26, 14, 20), 9000, (0.45, 0.62, 0.95), 12, (0, 44, 14)).visible_glossy = False    # no water-like glare on the wall
     F.light("AREA", (20, 26, 3), 1500, (1.0, 0.50, 0.20), 6, (4, 44, 8))
-if ghost and gone is ana:
-    ghost.lying = ghost.sitting = False
-    drape(ghost)
 sun = F.light("SUN", (0, 0, 20), 0.0, (0.60, 0.74, 1.0), 0.2, (0, 0, 0))
 sun.rotation_euler = (Vector((0.45, -0.75, -0.9))).to_track_quat("-Z", "Y").to_euler()    # from behind the fort, over the left shoulder
 bolt = F.light("SUN", (0, 0, 20), 0.0, (0.80, 0.88, 1.0), 0.05, (0, 0, 0))
@@ -899,8 +990,8 @@ def stage(t):
         w.hide(True)
     key.visible_glossy = fill.visible_glossy = name != "still"      # there the puddle would mirror the lamps as a white pool
     ana.sitting = name in ("bench", "smile") and stay is ana
-    if ghost and gone is ana:
-        ghost.sitting = name in ("bench", "smile")
+    if ghost:
+        ghost.skirt.t, ghost.skirt.over = t, 0.20 if name in ("bench", "smile") else 0.0
     ana.lying = name == "still" or (name in ("fallen", "spirit") and gone is ana)
     for o in LOCKET + BOLTS + [o for o, *_ in ROCKS]:
         o.hide_render = True
@@ -912,7 +1003,7 @@ def stage(t):
     ana.face.set(t, worry=0.9, seed=0.0)
     ash.face.set(t, worry=0.7, seed=1.4)
     if ghost:
-        ghost.face.set(t, worry=0.4, seed=0.8)
+        ghost.face.set(t, worry=0.8, seed=0.8)
         GFADE.inputs[1].default_value = 1.0
     for who in EYE:
         for b in EYE[who]:
@@ -1156,19 +1247,21 @@ def stage(t):
         if name == "spirit":
             k = smooth(0.2, 1.6, u)
             GFADE.inputs[1].default_value = k
-            gx, gy = kx - 0.36, BODY.y + 0.98
+            gx, gy = kx - 0.36, BODY.y + 0.90
             stand(ghost, t, gx, gy, (0.55, -0.8), 0.7)
-            ghost.turn("spine_01", (1, 0, 0), 12)
+            ghost.arm.location.z = 0.20 + 0.04 * math.sin(t * 2.5)       # it floats
+            bpy.context.view_layer.update()
+            ghost.turn("spine_01", (1, 0, 0), 20)
             ghost.turn("Head", (1, 0, 0), 12)
             ghost.reach("l", bone(stay, "upperarm_r", (0, 0.03, 0.09)), k, fingers=(0.5, -0.8, -0.2), palm=(0, 0, -1))
             ghost.open_hand("l", 0.6)
-            ghost.face.set(t, worry=0.3, smile=0.8, seed=0.8)
+            ghost.face.set(t, worry=0.8, smile=0.8, seed=0.8)
             talk(ghost, t, s_g, 1.2)
             life.data.color = (0.55, 0.80, 1.0) if G == "Ash" else (1.0, 0.60, 0.75)
             life.location, life.data.energy = Vector((gx + 0.1, gy - 0.35, 1.15)), 26 * k
             motes(t, (gx, gy, 0.1), (gx, gy, 1.3), 0.35 * k, 0.25, 0.7)
-            at_ = Vector((kx + 0.12, BODY.y + 0.6, mix(0.70, 0.80, q)))
-            F.aim(cam, at_ + Vector((mix(0.9, 0.7, q), mix(-3.0, -2.7, q), 0.10)), at_, 40, Vector((kx, BODY.y + 0.5, 0.8)), 2.8, t=t)
+            at_ = Vector((kx + 0.12, BODY.y + 0.6, mix(0.90, 0.95, q)))
+            F.aim(cam, at_ + Vector((mix(0.50, 0.40, q), mix(-3.05, -2.75, q), 0.10)), at_, 40, Vector((kx, BODY.y + 0.5, 0.8)), 2.8, t=t)
         else:
             F.aim(cam, at_ + Vector((mix(1.2, 0.9, q), mix(-2.9, -2.5, q), mix(0.75, 0.55, q))), at_ + Vector((0, 0, 0.02)), 38, at_, 2.8, t=t)
 
@@ -1216,6 +1309,8 @@ def stage(t):
         else:
             stand(stay, t, 0.35, GP.y - 4.5, (0, 1), 0.2)
             stand(ghost, t, -0.32, GP.y - 4.4, (0.1, 1), 0.9)
+            ghost.arm.location.z = 0.20 + 0.04 * math.sin(t * 2.5)       # it floats
+            bpy.context.view_layer.update()
             F.aim(cam, GP + Vector((1.3, mix(-7.0, -6.6, q), 1.15)), GP + Vector((0.1, 0, 1.25)), 34, GP, 4.0, shake=0.03 * math.exp(-max(0, u - .7) * 2) * (u > .5), t=t)
     elif name == "rest":
         # the locket on the wet stone, open: her picture, and the first light
@@ -1257,7 +1352,7 @@ def stage(t):
             stay.reach("l" if sg > 0 else "r", hand + Vector((-sg * 0.05, 0.03, 0)), 1.0, fingers=(sg * 0.75, -0.6, -0.15), palm=(0, 0.1, -1))
             ghost.reach("r" if sg > 0 else "l", hand + Vector((sg * 0.055, 0.03, 0.035)), 1.0, fingers=(-sg * 0.8, -0.55, -0.2), palm=(0, 0, -1))
             stay.face.set(t, worry=0.9 - 0.3 * sm_, look=(sg * 12 * come, 0), smile=1.0 * sm_, seed=0.4)
-            ghost.face.set(t, worry=0.2, look=(-sg * 10, 0), smile=0.9, seed=0.8)
+            ghost.face.set(t, worry=0.8, look=(-sg * 10, 0), smile=0.9, seed=0.8)
             talk(stay, t, s_s, 1.4)
             talk(ghost, t, s_g, 1.4)
             motes(t, (gx, SEAT.y, 0.3), (gx, SEAT.y, 1.0), 0.18 * come + 0.82 * go, 0.20 + 0.3 * go, 0.7 + 1.6 * go)
