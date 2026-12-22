@@ -247,8 +247,7 @@ def park_sounds(put, bed):
     s = START
     grab, cur, rise = META["grab"], META["curse"], META["rise"]
     run, dark, jog, rdy = s["runaway"], s["dark"], s["jogger"], s["ready"]
-    bed("amb_crowd/amb_crowd", [(0, 0), (1.5, .22), (s["walk"], .16), (grab, .16), (cur - .2, .12), (cur + .6, 0), (END, 0)])
-    bed("amb_wind/amb_wind", [(0, 0), (1.5, .05), (cur - .2, .06), (cur + .9, .55), (dark + 1.5, .34), (rdy, .30), (END - 1, .42), (END, 0)])
+    # no crowd or wind bed here: Yash wants only the sounds of what happens
     for i in range(int(s["photo"] / .667)):   # their steps on gravel
         put(f"thud/thud_{i % 4 + 1}", .35 + i * .667, .05 if i * .667 < s["walk"] else .11, 1.7, -.15 if i % 2 else .15)
     put("pickup/pickup_1", s["photo"] + 2.7, .30, 1.3)      # the photo
