@@ -4699,11 +4699,25 @@ var cut_after := Callable()     # what to show when it ends (the story card)
 
 ## Plays a video full screen on this PC. False when this build has no such video (then the caller
 ## shows its story card instead). Both PCs get the same event, so both start it together.
+## Build 25: the Hampi finale films ship in a "films" folder beside the game (their own download, because one zip
+## of everything is over the size the project folder takes). A film there wins over the one inside the game.
+func _film(path: String) -> VideoStream:
+	var ext := OS.get_executable_path().get_base_dir().path_join("films").path_join(path.get_file())
+	if FileAccess.file_exists(ext):
+		var s := VideoStreamTheora.new()
+		s.file = ext
+		print("film from the films folder: ", path.get_file())
+		return s
+	if ResourceLoader.exists(path):
+		return load(path) as VideoStream
+	return null
+
+
 func _play_cut(path: String, after: Callable) -> bool:
-	if "--no-cuts" in Cmdline.args() or not ResourceLoader.exists(path):
+	if "--no-cuts" in Cmdline.args():
 		return false
 	var t_cut := Time.get_ticks_msec()
-	var stream := load(path) as VideoStream
+	var stream := _film(path)
 	if stream == null:
 		return false
 	cut_on = true
