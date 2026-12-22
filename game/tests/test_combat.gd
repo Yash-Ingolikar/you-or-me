@@ -709,16 +709,16 @@ func _init() -> void:
 	check(c.puzzle.is_empty() and locks == Combat.PUZZLE_LOCKS, "three locks open the puzzle")
 	c.step(0.05)
 	check(not c.wave_live, "the wave ends once the puzzle is solved and the field is clear")
-	# the injured chapter: the hero who did less is pinned for two waves, can't move or attack, takes half damage
+	# the injured chapter: Ana is always pinned for two waves (even when she did more), can't move or attack, takes half damage
 	c = fresh()
 	c.start_level(2)
 	c.setup([Vector2(33, 0), Vector2(-33, 0)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
 	c.stage = 1
 	c.start_stage(true)
-	c.contribution = [500.0, 120.0]
+	c.contribution = [120.0, 500.0]
 	c.timer = 0.0
 	c.step(0.05)
-	check(c.pinned == Combat.ANA, "Manali stage 2: the lower share (Ana) is pinned in the cave")
+	check(c.pinned == Combat.ANA, "Manali stage 2: Ana is pinned in the cave, even with the bigger share")
 	var pp: Vector2 = c.heroes[1].pos
 	c.set_hero_pos(1, pp + Vector2(3, 0))
 	c.heroes[1].cool = 0.0

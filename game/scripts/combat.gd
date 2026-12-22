@@ -936,7 +936,7 @@ func _waves(dt: float) -> void:
 			if wd is Dictionary and wd.has("puzzle"):
 				_start_puzzle(wd.puzzle)
 			if wd is Dictionary and wd.get("pin", false):
-				pinned = ANA if contribution[ANA] <= contribution[ASH] else ASH  # the one who did less (a tie: Ana)
+				pinned = ANA  # build 21 (Yash): Ana is always the one caught, so there is one film
 				pin_until = wave + PIN_WAVES
 				heroes[pinned].heal = false
 				heroes[pinned].guard = false

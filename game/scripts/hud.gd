@@ -804,7 +804,7 @@ func _tips(hero: int, level := 0) -> void:
 		[["1-4"], "The final choice: answer in secret (you both must pick the same)"],
 		[["M", "N", "G"], "Music on/off, sound effects on/off, gore on/off"],
 		[["MMB", "Z", "X"], "Turn the camera (drag the middle mouse button); V resets it"],
-		[["F1"], "Quality"], [["F3"], "Dev mode: jump to any stage, the boss, the campfire"], [["Esc"], "Pause: resume, room, main menu or quit"]]
+		[["F1"], "Quality"], [["Esc"], "Pause: resume, room, main menu or quit"]]
 	# build 19: two columns (keys on the left, the rules on the right), so it fits a 720p screen too
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 26)
@@ -999,13 +999,6 @@ func build_title(furthest: int, level_names: Array) -> void:
 	_icon_pill(row, "Play solo", func(): start_pressed.emit(0), 290.0, Color(0.97, 0.8, 0.4), "leaf")
 	_icon_pill(row, "Play together", func(): room_pressed.emit(), 290.0, Color(0.5, 0.74, 0.96), "rings")
 	_refresh_picks()
-	if furthest > 0:  # build 20: no "the story begins" line (the opening cutscene tells it); where you got to
-		var foot := HBoxContainer.new()
-		foot.alignment = BoxContainer.ALIGNMENT_CENTER
-		foot.add_theme_constant_override("separation", 6)
-		cv.add_child(foot)
-		Storybook.ornament(foot, "pin", Vector2(14, 18))
-		Storybook.label(foot, "Furthest: %s" % level_names[mini(furthest, level_names.size() - 1)], 16, Color(0.6, 0.42, 0.18))
 	var hints := Storybook.key_hints(title, [["Esc", "Pause"], ["M", "Music"], ["H", "Controls"]])
 	hints.anchor_left = 0.5
 	hints.anchor_right = 0.5
@@ -1973,11 +1966,13 @@ const CREDITS := [
 	["small", "Next to You and Eye of the Storm  Joth  ·  First Light Particles  Yoiyami  ·  Morning Sky  Centurion_of_war"],
 	["small", "Snowfall  Kistol  ·  Mystical Enigmatic and No Hope  CleytonKauffman  ·  A Newcomer  Emmntt"],
 	["small", "Epic Boss Battle  Juhani Junkala  ·  Final Hour  isaiah658  ·  A Blizzard For Two  Tsorthan Grove"],
-	["head", "Sounds  (CC0, OpenGameArt)"],
+	["head", "Sounds  (CC0 unless noted, with thanks)"],
 	["small", "Zombies Sound Pack  ·  Bear Growls  ·  Wolf Monster Sound  ·  Dog sounds  ·  Rain and Long Thunder"],
 	["small", "37 hits/punches (independent.nu)  ·  Swishes Sound Pack  ·  63 Digital sound effects  ·  50 CC0 Sci-Fi SFX"],
 	["small", "100 CC0 SFX  ·  Female Hurt Grunts (Nocturnal_Vanguard)  ·  Male Grunts (HaelDB)"],
-	["small", "Fireplace Sound Loop (PagDev)  ·  Crowd shouting and speaking (StarNinjas)"],
+	["small", "Fireplace Sound Loop (PagDev)  ·  Electricity Game Sound Pack (faxcorp)  ·  Ice breaking (IgnasD)"],
+	["small", "Kenney: Sci-Fi Sounds, Interface Sounds  ·  Snow steps (qubodup)"],
+	["line", "Ice and electricity spells  ·  qubodup  (CC-BY 3.0)"],
 	["small", "Full list with links: CREDITS.md in the game folder"], ["gap"], ["gap"],
 	["title", "Thank you for playing"], ["line", "together"],
 ]

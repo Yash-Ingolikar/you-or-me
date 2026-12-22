@@ -333,6 +333,7 @@ var hold_on := false
 var curse := -1.0
 var auto_replay_t := 0.0
 var quality := "low"
+var looks: Looks
 var net: Net
 var partner_target := {}
 var send_timer := 0.0
@@ -380,6 +381,7 @@ func _ready() -> void:
 	combat.puzzle_at = markers.get("puzzle", combat.puzzle_at)
 	hud = Hud.new()
 	add_child(hud)
+	get_tree().node_added.connect(_wire_clicks)  # build 21: every button clicks (Kenney Interface Sounds)
 	hud.setup(NAMES, COLORS, HERO_PATHS)
 	net = Net.new()
 	net.name = "Net"
@@ -414,7 +416,7 @@ func _ready() -> void:
 		hud.build_title(saved.furthest, Combat.LEVELS.map(func(lv): return lv.name))
 		hud.start_pressed.connect(_start_from_title)
 	net.partner_left.connect(func(): _say("Your partner left", 3.0); hud.lock_room(false))
-	set_quality("low")
+	set_quality(_start_quality())
 	if "--as-ana" in OS.get_cmdline_user_args():  # test hook (build 18): host or play solo as Ana
 		hud.hero_pick = 1
 		host_hero = Combat.ANA
@@ -662,6 +664,7 @@ func _process(delta: float) -> void:
 	elif not camp_on:
 		_local_hero(delta)
 		_partner_hero(delta)
+	_steps()
 	var hold := _frozen() and not title_on
 	if hold != music.held:  # build 19: pause stops the music and the ambience too
 		music.set_paused(hold)
@@ -1284,8 +1287,17 @@ func _sound(ev: Array) -> void:
 		"escape": sfx.play("portal", Vector3(ev[2], 1.0, ev[3]))
 		"choice", "mismatch", "villain": sfx.play("villain")
 		"sacrifice": sfx.play("revive", null, 0.7)
-		"pinned": sfx.play("crumble")
-		"unpinned", "thaw": sfx.play("ice", null, 0.8)
+		"pinned":
+			sfx.play("crumble")
+			sfx.play("shatter", null, 0.8)  # build 21: the ice comes down
+		"unpinned", "thaw": sfx.play("shatter")  # build 21: real ice breaking (IgnasD)
+		"drop":  # build 21: a potion falls from a defeated enemy
+			if combat.pickups.has(ev[1]) and not is_client():
+				var dp: Vector2 = combat.pickups[ev[1]]
+				sfx.play("drop", Vector3(dp.x, 0.5, dp.y))
+			else:
+				sfx.play("drop", null, 1.0)
+		"splash": sfx.play("thud", Vector3(ev[2], 0.2, ev[3]), 0.8)
 		"ending": sfx.play("villain_die" if str(ev[1]).begins_with("good") or ev[1] == "villain_lost" else "villain")
 		# build 20: moves that had no sound
 		"vslam": sfx.play("boom", Vector3(ev[1], 0.5, ev[2]), 0.8)
@@ -1366,11 +1378,11 @@ func _fx(ev: Array) -> void:
 		"pinned":
 			var pi: int = ev[1]
 			var card := func() -> void:
-				hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves.\n(%s gave a little less this level, so the trap caught %s.)" % [
-					NAMES[pi], NAMES[1 - pi], NAMES[pi], "him" if pi == Combat.ASH else "her"], 7.0)
+				hud.show_story("The cave trap", "The cave roof gives way: %s is pinned under the ice! %s, hold them off for two waves." % [
+					NAMES[pi], NAMES[1 - pi]], 7.0)
 				_puff(heroes[pi].position + Vector3(0, 1.5, 0), Color(0.8, 0.95, 1.2), 50, 0.8)
 				shake = maxf(shake, 0.35)
-			if not _play_cut(CUT_TRAP % ("ana" if pi == Combat.ANA else "ash"), card):
+			if not _play_cut(CUT_TRAP, card):
 				card.call()  # no video in this build: the story card alone
 		"unpinned":
 			hud.show_story("Together again", "The ice cracks, and %s is free." % NAMES[ev[1]], 4.0)
@@ -1378,18 +1390,24 @@ func _fx(ev: Array) -> void:
 		"choice":
 			choice_cam = 0.0
 			beat_t = 1.5
+			if not choice_film_seen:  # build 21: the finale film, then the choice screen takes over
+				choice_film_seen = true
+				_play_cut(CUT_CHOICE, Callable())
 		"picked":
 			pass  # the two little lights on the choice screen say who has chosen (never what)
 		"picks":
 			hud.show_reveal(int(ev[1]), int(ev[2]))
 		"sacrifice":  # after the answers have been on screen
 			var si: int = ev[1]
-			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+			var card := func() -> void:
 				if si == Combat.ASH:
 					hud.show_story("He stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
 				else:
 					hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
-				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0))
+				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+				if not _play_cut(CUT_SACRIFICE % ("ash" if si == Combat.ASH else "ana"), card):  # build 21: the goodbye film
+					card.call())
 		"mismatch":  # build 20: the reveal says it, then both choose again
 			hud.mark_pick(-1)
 			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
@@ -3375,6 +3393,9 @@ func _build_world() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	looks = Looks.new()  # build 21: Yash's graphics list (trees, particles, light...) on every map
+	looks.setup(self)
+	add_child(looks)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 55.0
@@ -3452,6 +3473,9 @@ func _load_arena(l: int) -> Dictionary:
 			o.omni_range = li[3]
 			o.shadow_enabled = false
 			arena.add_child(o)
+	if not "--no-looks" in OS.get_cmdline_user_args():  # test hook: the maps as they were before build 21
+		looks.dress(arena, l, float(out.play), quality)
+	looks.play = float(out.play)
 	_update_slots()
 	print("arena: %d gates, %d circle + %d box colliders, play %.0f" % [out.gates.size(),
 		out.colliders.get("circles", []).size(), out.colliders.get("boxes", []).size(), out.play])
@@ -3613,6 +3637,8 @@ func _pool_take(kind: int) -> Dictionary:
 
 func set_quality(q: String) -> void:
 	quality = q
+	if looks and arena and not "--no-looks" in OS.get_cmdline_user_args():
+		looks.dress(arena, arena_level, looks.play, q)
 	var vp := get_viewport()
 	if q == "low":
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
@@ -4135,7 +4161,10 @@ func _draw_story(delta: float) -> void:
 	var ek := String(snap[36])
 	if st == "ending" and ek != ending_shown and ENDINGS.has(ek):
 		ending_shown = ek  # build 19: the ending's words over the darkening scene, then the credits roll
-		hud.show_credits(ENDINGS[ek][0], ENDINGS[ek][1] + "\n\nThe other answers lead to other endings.", Save.see_ending(ek))
+		var roll := func() -> void:
+			hud.show_credits(ENDINGS[ek][0], ENDINGS[ek][1] + "\n\nThe other answers lead to other endings.", Save.see_ending(ek))
+		if not (CUT_ENDING.has(ek) and _play_cut(CUT_ENDING[ek], roll)):  # build 21: the ending's film first
+			roll.call()
 		fight_talk.clear()
 	elif st != "ending" and ending_shown != "":
 		ending_shown = ""
@@ -4538,10 +4567,20 @@ func _shoot(path: String) -> void:
 # ---------------------------------------------------------------- build 20: story cutscenes (videos made in Blender)
 
 ## The cave trap, from the cutscene thread: one video for each hero who can be caught.
-const CUT_TRAP := "res://assets/cutscenes/manali_trap_%s.ogv"
+const CUT_TRAP := "res://assets/cutscenes/manali_trap_ana.ogv"  # build 21: only Ana is ever caught
 ## Films from the cutscene thread that start a level: the opening walk (a new game) and the train to Mumbai.
 ## A missing file means the level's story card shows instead, so they start playing once the files exist.
-const CUT_LEVEL := {0: "res://assets/cutscenes/cubbon_morning.ogv", 1: "res://assets/cutscenes/train_to_mumbai.ogv"}
+const CUT_LEVEL := {0: "res://assets/cutscenes/cubbon_morning.ogv", 1: "res://assets/cutscenes/train_to_mumbai.ogv",
+	2: "res://assets/cutscenes/bus_to_manali.ogv", 3: "res://assets/cutscenes/portal_to_hampi.ogv"}
+## Build 21: the finale films. The choice film plays the first time the giant falls to his knees (not on a replay);
+## an ending's film plays when that ending is reached, before its words and the credits.
+const CUT_CHOICE := "res://assets/cutscenes/final_choice.ogv"
+const CUT_SACRIFICE := "res://assets/cutscenes/sacrifice_%s.ogv"  # after a matching He stays / She stays
+const CUT_ENDING := {"good_ash": "res://assets/cutscenes/ending_ash_dies.ogv",
+	"good_ana": "res://assets/cutscenes/ending_ana_dies.ogv",
+	"villain_puppet": "res://assets/cutscenes/ending_puppets.ogv",
+	"villain_kill": "res://assets/cutscenes/ending_both_die.ogv"}
+var choice_film_seen := false
 const CUT_SPARE := 8.0  # seconds past the video's end before the fight goes on anyway
 
 var cut_on := false             # a cutscene is playing: the fight, the music and both heroes wait
@@ -4720,3 +4759,37 @@ func _ice_cluster(sz: Vector3, body: float) -> MeshInstance3D:
 		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		main.add_child(sh)
 	return main
+
+
+# ---------------------------------------------------------------- build 21: clicks and footsteps
+
+func _wire_clicks(n: Node) -> void:
+	if n is BaseButton and not n.has_meta("clicks"):
+		n.set_meta("clicks", true)
+		(n as BaseButton).pressed.connect(func() -> void: sfx.play("click"))
+
+
+var step_from: Array = [Vector3.ZERO, Vector3.ZERO]  # where each hero last put a foot down
+
+## Footsteps in Manali's snow: one every 1.3 m a hero walks (the ghost floats, a pinned hero stands still).
+func _steps() -> void:
+	if title_on or _frozen() or camp_on or arena_level != 2 or heroes.size() < 2:
+		return
+	for i in 2:
+		var p: Vector3 = heroes[i].position
+		var d := Vector2(p.x - step_from[i].x, p.z - step_from[i].z).length()
+		if d > 4.0:
+			step_from[i] = p  # a jump (respawn, a new stage): no step
+		elif d > 1.3:
+			step_from[i] = p
+			if ghost_of != i:
+				sfx.play("step_snow", p, randf_range(0.9, 1.1))
+
+
+## Build 21: a graphics card (Yash's GTX) starts on high, a laptop's built-in graphics on low. F1 still switches.
+## --quality=low|high is a test hook.
+func _start_quality() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--quality="):
+			return arg.trim_prefix("--quality=")
+	return "high" if RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU else "low"

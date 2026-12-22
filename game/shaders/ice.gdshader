@@ -9,6 +9,8 @@ uniform vec4 pale : source_color = vec4(0.8, 0.94, 1.0, 1.0);
 uniform float body = 0.72;       // how much of the ice's own colour covers what is behind it
 uniform float crack_scale = 1.4;
 uniform float bend = 0.035;      // how much it bends what is behind it
+uniform sampler2D reflection_tex : source_color, filter_linear, repeat_disable;  // build 21: the mirror camera
+uniform float reflect_amount = 0.0;
 varying vec3 wpos;
 varying vec3 wnrm;
 
@@ -79,4 +81,10 @@ void fragment() {
 	SPECULAR = 0.9;
 	float glint = smoothstep(0.93, 1.0, vnoise(uv * 38.0 + VIEW.xy * 4.0)) * (1.0 - frost);
 	EMISSION = pale.rgb * (glint * 2.2 + fres * 0.3 + crack * 0.08);
+	if (reflect_amount > 0.0) {  // build 21: planar reflection (Manali's frozen puddles, high quality)
+		vec2 ruv = vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + (vec2(vnoise(uv * 6.0), vnoise(uv * 6.0 + 9.1)) - 0.5) * 0.012;
+		float k = reflect_amount * (0.45 + 0.55 * fres) * (1.0 - crack) * (1.0 - frost);
+		ALBEDO *= 1.0 - 0.7 * k;
+		EMISSION += texture(reflection_tex, ruv).rgb * k * vec3(0.8, 0.93, 1.0);
+	}
 }
