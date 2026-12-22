@@ -1,6 +1,6 @@
 # Third-party asset licences
 
-Every third-party asset in this repository is CC0 (public domain) unless listed otherwise below.
+Every third-party model in this repository is CC0 (public domain). Music and sounds have their own lists, linked below: most are CC0, some are CC-BY and must be credited.
 Source zips are not committed; the build scripts read them from a local folder.
 
 | Pack | Author | Licence | Source |
@@ -20,6 +20,12 @@ Source zips are not committed; the build scripts read them from a local folder.
 
 Not used: Quaternius "Bestiary / Dungeon Monsters" (QAL licence, not CC0).
 
-## Music and sound (CC-BY entries need credit in the game's credits screen)
+## Music and sound
 
-Tracks and sounds are added only after Yash picks them. The picked list, with each author and licence, will be filled in when the audio is wired up.
+Every track and sound, with its author, licence and source:
+- [music](game/assets/music/CREDITS.md) (five CC-BY tracks)
+- [sound effects](game/assets/sfx/CREDITS.md) (one CC-BY pack)
+
+## Software
+
+Godot Engine and the WebRTC add-on, with every library inside them: [docs/release/THIRD-PARTY-NOTICES.txt](docs/release/THIRD-PARTY-NOTICES.txt). Ship that file next to the game.

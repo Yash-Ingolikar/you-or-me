@@ -2,6 +2,8 @@
 # Deploy from this folder with: npx wrangler deploy   (free Workers plan)
 name = "you-or-me-lobby"
 main = "src/index.js"
+workers_dev = true
+preview_urls = false
 compatibility_date = "2025-06-01"
 
 [[durable_objects.bindings]]
@@ -11,3 +13,15 @@ class_name = "Room"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+# How many rooms one internet address can open, and how many codes it can try, per minute.
+# (Counted per Cloudflare location, so it is approximate.)
+[[ratelimits]]
+name = "HOST_LIMIT"
+namespace_id = "2201"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "JOIN_LIMIT"
+namespace_id = "2202"
+simple = { limit = 20, period = 60 }
