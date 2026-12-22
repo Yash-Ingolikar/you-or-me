@@ -872,5 +872,17 @@ def dress(ana, ash, man):
     nt.links.new(ramp.outputs[0], nt.nodes["Principled BSDF"].inputs["Emission Strength"])
     carry(man, obj("VisorFilm", bm, vm, True), "Head")
     round_off(find(man, "Villain_Top")[0], 0, thick=0.006)
+    for who, name in ((ana, "Ana_Jeans"), (ash, "Ash_Chinos")):  # keep the waist inside the jacket
+        me = find(who, name)[0].data
+        top = max(v.co.z for v in me.vertices)
+        nrm = [v.normal.copy() for v in me.vertices]
+        for v, n in zip(me.vertices, nrm):
+            v.co -= n * 0.022 * smooth(top - 0.24, top - 0.14, v.co.z)
+    for m in bpy.data.materials:  # winter boots: the tan shoes read as bare feet up close
+        if m.name.startswith(("MI_Ana_Shoes", "MI_Ash_Shoes")):
+            b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+            for l in list(b.inputs["Base Color"].links):
+                m.node_tree.links.remove(l)
+            b.inputs["Base Color"].default_value = (0.075, 0.035, 0.02, 1)
     ana.face = Face(ana, (0.36, 0.17, 0.09))
     ash.face = Face(ash, (0.42, 0.21, 0.11))

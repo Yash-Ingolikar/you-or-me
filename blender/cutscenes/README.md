@@ -1,0 +1,20 @@
+# Story cutscenes
+
+Each cutscene is one Python script that builds its sets, poses the game's own heroes and renders with Cycles.
+Nothing is keyframed: the scene is a function of time, so any frame can be rendered alone and a stopped
+render carries on where it left off (finished frames are skipped).
+
+```
+python cutscenes/manali_trap.py --out /tmp/trap [--trapped ash] --scale 0.75 --samples 5   # frames, speech anchors
+python cutscenes/finish.py /tmp/trap out/manali_trap_ana                                   # glow, bubbles, sound -> .mp4 + .ogv
+```
+
+- `--frames 60,200` renders a few stills; `--from/--to/--step` split the work.
+- `--scale 1.5 --samples 32` is the high-quality setting (1080p); it wants a GPU.
+- The characters, wolves and pines come from `game/assets`, so no asset packs are needed.
+- `../lib/film.py`: actors (clip mixing, two-bone reach, blinking and brows), close-up wardrobe, snow, fire, ice, fog.
+- Sounds are the game's own CC0 effects. No music is added (project rule).
+
+| Scene | Plays | Status |
+|---|---|---|
+| `manali_trap.py` | Manali stage 2, when a hero is pinned (`--trapped ana` or `ash`) | waiting for Yash's review |

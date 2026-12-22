@@ -681,7 +681,7 @@ def stage(t):
                 sv.fist("l", 45)
                 hold_torch(sv, t, "r", C + Vector((0.50, 1.92, mix(0.72, 1.06, k))), (0.15, 0.22, 1))
                 talk(sv, t, s2, 1.6)
-                sv.face.set(t, anger=1.0, look=(0, 0), seed=0.5)
+                sv.face.set(t, anger=1.0, look=(0, -7), seed=0.5)
                 tr.face.set(t, worry=1.0, seed=1.7)
                 for w, x, y in zip(wolves[:2], (-0.95, 1.0), (4.0, 4.3)):
                     w.hide(False)
