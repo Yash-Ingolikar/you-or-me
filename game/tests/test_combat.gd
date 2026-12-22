@@ -931,6 +931,24 @@ func _init() -> void:
 	c.set_hero_pos(1, c.loot[1].pos)
 	c.step(0.05)
 	check(c.state == "clear", "both picked up: on to the campfire")
+	# build 19: a rocket bursts where you aim (not always at its full range)
+	c = fresh()
+	c.start_level(3)
+	c.heroes[0].pos = Vector2(0, 0)
+	c.act(0, "rocket", Vector2(6, 0))
+	var r19: Dictionary = c.shots.back() if not c.shots.is_empty() else {}
+	check(not r19.is_empty() and absf(r19.left - 6.0) < 0.01, "a rocket aimed 6 m away flies 6 m, not its full %d m" % int(Combat.WEAPONS.rocket.range))
+	c.heroes[0].cool = 0.0
+	c.act(0, "rocket", Vector2(40, 0))
+	check(absf(c.shots.back().left - Combat.WEAPONS.rocket.range) < 0.01, "aimed past its range: it stops at the range")
+	# build 19: "Play another ending" goes straight back to the final choice
+	c.state = "ending"
+	c.ending = "puppet"
+	c.heroes[0].down = true
+	c.heroes[1].down = true
+	c.dev("rechoice")
+	check(c.state == "choice" and c.ending == "" and not c.heroes[0].down and not c.heroes[1].down and c.picks == [-1, -1],
+		"from an ending, another ending starts at the final choice, both heroes up")
 
 	print("combat tests: %s" % ("ALL PASS" if fails == 0 else "%d FAILED" % fails))
 	quit(1 if fails else 0)

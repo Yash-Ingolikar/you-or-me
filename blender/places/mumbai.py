@@ -301,6 +301,32 @@ def build_neon(bm):  # vertical strips and shopfront glow on the side blocks, st
 neon = P.mesh_template("Neon", build_neon, [neon_o, neon_c, neon_g, neon_v])
 P.place(root, neon, "Neon", 0, 0)
 
+# ------------------------------------------------------------------ build 19: black-and-yellow autos, a film-city shoot
+import mumbai_props as MP  # noqa: E402
+auto = P.mesh_template("Auto", MP.build_auto, MP.auto_materials())
+for x, z, dx, dz in ((-6.0, 19.5, 1.0, 0.0), (7.5, 12.8, -1.0, 0.0), (-20.5, 13.2, 1.0, 0.12), (19.5, 20.6, -1.0, 0.05),
+                     (-0.5, 9.0, 1.0, -0.2),                                   # stuck in the rush-hour jam
+                     (19.8, -26.4, 0.0, 1.0), (22.2, -26.8, 0.1, 1.0), (24.6, -26.3, -0.05, 1.0)):  # the auto stand
+    rot = MP.face(dx, dz)
+    P.place(root, auto, f"Auto_{x:.0f}_{z:.0f}", x, z, rot=rot)
+    colliders["boxes"].append([x, z, 0.68, 1.32, round(rot, 3)])
+fm = MP.film_materials()
+facade = P.mesh_template("FilmSet", MP.build_facade, fm)
+P.place(root, facade, "FilmSet", -21.5, -24.5, rot=MP.face(0, 1))
+colliders["boxes"].append([-21.5, -24.4, 4.6, 1.3, 0.0])
+studio = P.mesh_template("StudioLight", MP.build_studio_light, fm)
+for x, z, dx, dz in ((-17.6, -19.0, -0.35, -1.0), (-25.0, -18.6, 0.3, -1.0), (-12.2, -12.5, -0.6, 1.0)):
+    P.place(root, studio, f"StudioLight_{x:.0f}", x, z, rot=MP.face(dx, dz))
+    colliders["circles"].append([x, z, 0.5])
+camera = P.mesh_template("FilmCamera", MP.build_camera, fm)
+P.place(root, camera, "FilmCamera", -21.0, -16.4)
+colliders["circles"].append([-21.0, -16.4, 0.75])
+crew = P.mesh_template("FilmCrew", MP.build_crew, fm)
+P.place(root, crew, "FilmCrew", -16.2, -14.2, rot=MP.face(-0.8, -0.6))
+colliders["circles"].append([-16.2, -14.2, 0.55])
+neon_r = P.principled("MI_NeonRed_Lamp_Glow", (1.0, 0.15, 0.1), rough=0.3, emission=(1.0, 0.12, 0.08), strength=1.0)
+sign("STUDIO 7  SHOOT IN PROGRESS", -21.5, -24.9, 7.1, 0.55, neon_r)
+
 # ------------------------------------------------------------------ markers for the game
 P.marker(root, "SPAWN_Ash", -0.7, -3.0, facing=0)
 P.marker(root, "SPAWN_Ana", 0.7, -3.0, facing=0)

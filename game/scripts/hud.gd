@@ -66,6 +66,7 @@ var hero_i := 0
 var tips: PanelContainer
 var tips_box: VBoxContainer
 var tips_word: Label
+var tips_hid_pack := false
 var banner: Label
 var banner_t := 0.0
 var slots_box: HBoxContainer
@@ -234,12 +235,10 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	root.add_child(tips)
 	tips.anchor_left = 1.0
 	tips.anchor_right = 1.0
-	tips.anchor_top = 1.0
-	tips.anchor_bottom = 1.0
 	tips.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tips.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	tips.grow_vertical = Control.GROW_DIRECTION_END
 	tips.offset_right = -14.0
-	tips.offset_bottom = -78.0
+	tips.offset_top = 126.0  # build 19: under Ana's card, growing down, clear of the weapon tray
 	tips_box = VBoxContainer.new()
 	tips_box.add_theme_constant_override("separation", 5)
 	tips.add_child(tips_box)
@@ -257,6 +256,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	_build_loadout()
 	_build_bubbles()
 	_build_choice()
+	_build_cards()
 	_build_room()
 	_build_pause()
 
@@ -295,17 +295,42 @@ func _center_panel(c: Color, top: float) -> PanelContainer:
 
 func _build_extras() -> void:
 	story = _center_panel(Color(0.04, 0.04, 0.07, 0.8), 0.3)
+	# build 19: the story card is a cream page with a brass edge, a terracotta title and a gold rule under it
+	var stb := _box(Color(CREAM, 0.95), 18, Color(BRASS, 0.9))
+	stb.content_margin_left = 30
+	stb.content_margin_right = 30
+	stb.content_margin_top = 14
+	stb.content_margin_bottom = 16
+	stb.shadow_color = Color(0, 0, 0, 0.35)
+	stb.shadow_size = 12
+	story.add_theme_stylebox_override("panel", stb)
 	var sv := VBoxContainer.new()
 	sv.add_theme_constant_override("separation", 8)
 	story.add_child(sv)
-	story_title = _label(sv, 30, GOLD)
+	story_title = _label(sv, 29, Color(0.6, 0.24, 0.1))
 	story_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	story_text = _label(sv, 17, TEXT)
+	var rule := Gradient.new()
+	rule.colors = PackedColorArray([Color(BRASS, 0.0), BRASS, Color(BRASS, 0.0)])
+	rule.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	var rt := GradientTexture2D.new()
+	rt.gradient = rule
+	rt.width = 128
+	rt.height = 2
+	var rr := TextureRect.new()
+	rr.texture = rt
+	rr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rr.stretch_mode = TextureRect.STRETCH_SCALE
+	rr.custom_minimum_size = Vector2(260, 2)
+	rr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	rr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sv.add_child(rr)
+	story_text = _label(sv, 18, INK)
 	story_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	story_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story_text.custom_minimum_size = Vector2(620, 0)
 	puzzle_box = _center_panel(Color(0.05, 0.08, 0.1, 0.85), 0.72)
-	puzzle_label = _label(puzzle_box, 20, TEXT)
+	puzzle_box.add_theme_stylebox_override("panel", _box(Color(CREAM, 0.94), 16, Color(0.3, 0.75, 0.5, 0.9)))
+	puzzle_label = _label(puzzle_box, 20, INK)
 	puzzle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	goal_label = _label(root, 20, GOLD)
 	goal_label.anchor_left = 0.5
@@ -367,7 +392,10 @@ func _build_extras() -> void:
 
 
 ## A story card in the middle of the screen (it does not stop the game).
-func show_story(head: String, body: String, t := 6.0, y := 0.3) -> void:
+func show_story(head: String, body: String, t := 6.0, y := 0.36) -> void:
+	if ribbon_t > 0.3 and head != "":  # build 19: one card at a time; the ribbon comes back after the story
+		ribbon_next = [ribbon_args[0], ribbon_args[1], ribbon_t, ribbon_args[2]]
+		ribbon_t = 0.0
 	story.anchor_top = y  # build 18: lower down when the boss bar and goal line are showing
 	story.anchor_bottom = y
 	story_title.text = head
@@ -415,6 +443,7 @@ func show_phrases(on: bool) -> void:
 
 func _tick_extras(delta: float) -> void:
 	_tick_reveal(delta)
+	_tick_cards(delta)
 	if story_t > 0.0:
 		story_t -= delta
 		story.modulate.a = clampf(story_t / 0.6, 0.0, 1.0)
@@ -757,14 +786,25 @@ func _tips(hero: int, level := 0) -> void:
 		[["1-4"], "The final choice: answer in secret (you both must pick the same)"],
 		[["M", "N", "G"], "Music on/off, sound effects on/off, gore on/off"],
 		[["MMB", "Z", "X"], "Turn the camera (drag the middle mouse button); V resets it"],
-		[["F1"], "Quality"], [["F3"], "Dev mode: jump to any stage, the boss, the campfire"], [["Esc"], "Quit"]]
+		[["F1"], "Quality"], [["F3"], "Dev mode: jump to any stage, the boss, the campfire"], [["Esc"], "Pause: resume, room, main menu or quit"]]
+	# build 19: two columns (keys on the left, the rules on the right), so it fits a 720p screen too
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tips_box.add_child(cols)
+	var col_keys := VBoxContainer.new()
+	var col_rules := VBoxContainer.new()
+	for col in [col_keys, col_rules]:
+		col.add_theme_constant_override("separation", 5)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cols.add_child(col)
 	for r in rows:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tips_box.add_child(row)
+		(col_keys if not r[0].is_empty() else col_rules).add_child(row)
 		var keys := HBoxContainer.new()
-		keys.custom_minimum_size = Vector2(112, 0)
+		keys.custom_minimum_size = Vector2(112 if not r[0].is_empty() else 10, 0)
 		keys.add_theme_constant_override("separation", 4)
 		keys.alignment = BoxContainer.ALIGNMENT_END
 		keys.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -775,11 +815,16 @@ func _tips(hero: int, level := 0) -> void:
 			var dot := _label(keys, 14, GOLD)
 			dot.text = "•"
 		var l := _label(row, 13, TEXT if not r[0].is_empty() else DIM)
-		l.text = r[1]
+		l.text = r[1] if not r[0].is_empty() else _wrap(r[1], 44)
 
 
 func toggle_tips() -> void:
 	tips.visible = not tips.visible
+	if tips.visible:  # build 19: tips sit on top of everything; the campfire's pack list steps aside meanwhile
+		tips.move_to_front()
+	if loadout_box.visible or tips_hid_pack:
+		loadout_box.visible = not tips.visible
+		tips_hid_pack = tips.visible
 	tips_word.text = "Hide tips" if tips.visible else "Tips"
 
 
@@ -811,13 +856,15 @@ func set_boss(frac: float, delta: float) -> void:
 func set_camp(on: bool, text := "") -> void:
 	for n in fight_ui:
 		n.visible = not on
-	camp_label.visible = on
+	camp_label.visible = false  # build 19: the campfire card (set_camp_card) instead of a plain line
 	camp_label.text = text
 	if on:
 		boss_box.visible = false
+	else:
+		camp_card.visible = false
 
 
-func say(text: String, t: float) -> void:
+func _old_say(text: String, t: float) -> void:  # build 19: say() is the cream note now (see the end of the file)
 	banner.text = text
 	banner_t = t
 
@@ -1317,7 +1364,8 @@ func _build_loadout() -> void:
 
 ## The campfire's weapon pick: every weapon you own for the next place; click (or 1-5) to take it or leave it.
 func show_weapon_pick(weapons: Array, on: Array, fresh: Array, labels: Dictionary, hero: int, head: String, sub := "") -> void:
-	loadout_box.visible = not weapons.is_empty()
+	loadout_box.visible = not weapons.is_empty() and not tips.visible
+	tips_hid_pack = not weapons.is_empty() and tips.visible
 	if weapons.is_empty():
 		return
 	loadout_head.text = head
@@ -1370,9 +1418,12 @@ func show_weapon_pick(weapons: Array, on: Array, fresh: Array, labels: Dictionar
 
 ## Build 18: the campfire talk as speech bubbles over the two heroes (one line at a time).
 func _build_bubbles() -> void:
-	for i in 2:
+	for i in 3:  # Ash, Ana, and (build 19) the boss who is talking
+		var boss := i == 2
+		var fill: Color = Color(0.13, 0.06, 0.16, 0.95) if boss else Color(CREAM, 0.96)
+		var edge: Color = Color(0.72, 0.42, 1.0, 0.95) if boss else Color(colors[i], 0.9)
 		var p := PanelContainer.new()
-		var bx := _box(Color(CREAM, 0.96), 16, Color(colors[i], 0.9))
+		var bx := _box(fill, 16, edge)
 		bx.set_border_width_all(2)
 		for k in [SIDE_LEFT, SIDE_RIGHT]:
 			bx.set_content_margin(k, 14)
@@ -1387,22 +1438,24 @@ func _build_bubbles() -> void:
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 1)
 		p.add_child(v)
-		var who := _label(v, 13, colors[i].darkened(0.25))
-		who.text = ["Ash", "Ana"][i]
-		var l := _label(v, 18, INK)
+		var who := _label(v, 13, Color(0.85, 0.62, 1.0) if boss else colors[i].darkened(0.25))
+		who.text = ["Ash", "Ana", ""][i]
+		var l := _label(v, 18, TEXT if boss else INK)
 		var tail := ColorRect.new()  # a little diamond under the bubble, pointing at the speaker
-		tail.color = Color(CREAM, 0.96)
+		tail.color = fill
 		tail.size = Vector2(16, 16)
 		tail.rotation = PI / 4.0
 		tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		root.add_child(tail)
 		tail.visible = false
-		bubbles.append({"panel": p, "label": l, "tail": tail})
+		bubbles.append({"panel": p, "label": l, "tail": tail, "who": who})
 
 
-func speech(i: int, text: String, at: Vector2, a: float) -> void:
+func speech(i: int, text: String, at: Vector2, a: float, who := "") -> void:
 	var bb: Dictionary = bubbles[i]
 	var p: PanelContainer = bb.panel
+	if who != "" and bb.who.text != who:
+		bb.who.text = who
 	var wrapped := _wrap(text, 34)
 	if bb.label.text != wrapped:
 		bb.label.text = wrapped
@@ -1414,7 +1467,7 @@ func speech(i: int, text: String, at: Vector2, a: float) -> void:
 	var sz := p.get_combined_minimum_size()
 	var vp := root.get_viewport().get_visible_rect().size
 	var x := clampf(at.x - sz.x * 0.5, 12.0, vp.x - sz.x - 12.0)
-	var y := clampf(at.y - sz.y - 22.0, 90.0, vp.y - sz.y - 120.0)
+	var y := clampf(at.y - sz.y - 22.0, 182.0 if i == 2 else 90.0, vp.y - sz.y - 120.0)  # the boss's: under his bar
 	p.position = Vector2(x, y)
 	bb.tail.position = Vector2(clampf(at.x, x + 18.0, x + sz.x - 18.0), y + sz.y - 12.0)
 
@@ -1677,3 +1730,428 @@ func update_villain(cds: PackedFloat32Array) -> void:
 			t.frame.add_theme_stylebox_override("panel", _slot_box(ready, t.accent))
 		t.img.modulate.a = 1.0 if ready else 0.3
 		t.count.text = "" if ready else "%d%%" % int((1.0 - f) * 100.0)
+
+
+# ---------------------------------------------------------------- build 19: designed cards instead of plain text
+
+signal another_ending
+signal ending_menu
+
+const ACCENT := {"": GOLD, "warn": Color(0.92, 0.32, 0.3), "good": Color(0.42, 0.8, 0.5), "dev": Color(0.6, 0.64, 0.74),
+	"boss": Color(0.78, 0.5, 1.0)}
+const CREDIT_STORY := 9.0     # the ending's own words stay this long over the scene, then the roll starts
+const CREDIT_SPEED := 58.0    # pixels per second (hold Space: faster)
+## The credits roll: [kind, text]. Kinds: title, head, line, small, gap.
+const CREDITS := [
+	["title", "You or Me?"], ["small", "a story for two"], ["gap"],
+	["head", "Story, ideas and every playtest"], ["line", "Yash"],
+	["head", "Code, models, levels and art"], ["line", "Claude (Anthropic), building with Yash"],
+	["head", "Starring"], ["line", "Ash and Ana"], ["small", "and the masked man, Kylian"], ["gap"],
+	["head", "Made with"], ["line", "Godot Engine 4.8  (MIT licence)"], ["line", "Godot WebRTC  (MIT licence)"],
+	["line", "Blender, driven by our own Python scripts"], ["line", "Cloudflare Workers, where your two PCs meet"], ["gap"],
+	["head", "Characters, animations and props  (CC0)"], ["line", "Quaternius"],
+	["small", "Universal Base Characters  ·  Modular Character Outfits  ·  Universal Animation Library 1 and 2"],
+	["small", "Downtown City  ·  Sci-Fi Essentials  ·  Fantasy Props  ·  Cyberpunk  ·  Zombie Apocalypse"],
+	["small", "Ultimate Animated Animals  ·  Ultimate Monsters  ·  Modular Ruins  ·  Train Pack  ·  Stylized Nature"],
+	["small", "Every landmark, outfit, the masked man and the IT manager: our own designs"], ["gap"],
+	["head", "Music  (CC-BY, with thanks)"],
+	["line", "Battle in the Winter  ·  jobromedia  (CC-BY 3.0)"], ["line", "Power of Karma  ·  Jotabot  (CC-BY 4.0)"],
+	["line", "Sons of the Storm  ·  Patrick Maney  (CC-BY 3.0)"],
+	["line", "Soliloquy  ·  Heroic Demise  ·  Matthew Pablo  (CC-BY 3.0)"],
+	["head", "Music  (CC0, with thanks)"],
+	["small", "Meadow Thoughts  Écrivain  ·  The Field of Dreams  pauliuw  ·  Zombies' March  yd"],
+	["small", "Electronic Indian tabla tune  obscure music  ·  T&T Free Cyberpunk Pack  tricksntraps"],
+	["small", "Next to You and Eye of the Storm  Joth  ·  First Light Particles  Yoiyami  ·  Morning Sky  Centurion_of_war"],
+	["small", "Snowfall  Kistol  ·  Mystical Enigmatic and No Hope  CleytonKauffman  ·  A Newcomer  Emmntt"],
+	["small", "Epic Boss Battle  Juhani Junkala  ·  Final Hour  isaiah658  ·  A Blizzard For Two  Tsorthan Grove"],
+	["head", "Sounds  (CC0, OpenGameArt)"],
+	["small", "Zombies Sound Pack  ·  Bear Growls  ·  Wolf Monster Sound  ·  Dog sounds  ·  Rain and Long Thunder"],
+	["small", "37 hits/punches (independent.nu)  ·  Swishes Sound Pack  ·  63 Digital sound effects  ·  50 CC0 Sci-Fi SFX"],
+	["small", "100 CC0 SFX  ·  Female Hurt Grunts (Nocturnal_Vanguard)  ·  Male Grunts (HaelDB)"],
+	["small", "Fireplace Sound Loop (PagDev)  ·  Crowd shouting and speaking (StarNinjas)"],
+	["small", "Full list with links: CREDITS.md in the game folder"], ["gap"], ["gap"],
+	["title", "Thank you for playing"], ["line", "together"],
+]
+
+var toast: PanelContainer
+var toast_box: StyleBoxFlat
+var toast_label: Label
+var toast_t := 0.0
+var toast_len := 1.0
+var ribbon: Control
+var ribbon_kicker: Label
+var ribbon_title: Label
+var ribbon_lines: Array = []
+var ribbon_t := 0.0
+var ribbon_len := 1.0
+var camp_card: PanelContainer
+var camp_key_box: PanelContainer
+var camp_key: Label
+var camp_kicker: Label
+var camp_title: Label
+var camp_sub: Label
+var credits: Control
+var credits_dark: ColorRect
+var credits_story: VBoxContainer
+var credits_head: Label
+var credits_body: Label
+var credits_roll: VBoxContainer
+var credits_btns: HBoxContainer
+var credits_t := -1.0
+var card_clock := 0.0
+
+
+func _grad_rect(parent: Node, cols: Array, offs: Array) -> TextureRect:
+	var g := Gradient.new()
+	g.colors = PackedColorArray(cols)
+	g.offsets = PackedFloat32Array(offs)
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.width = 256
+	gt.height = 4
+	var r := TextureRect.new()
+	r.texture = gt
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(r)
+	return r
+
+
+func _rule(parent: Node, w: float, c: Color) -> void:
+	var line := _grad_rect(parent, [Color(c, 0.0), c, Color(c, 0.0)], [0.0, 0.5, 1.0])
+	line.custom_minimum_size = Vector2(w, 2)
+	line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+func _spaced(l: Label, px: int) -> void:
+	var fv := FontVariation.new()
+	fv.base_font = l.get_theme_font("font")
+	fv.spacing_glyph = px
+	l.add_theme_font_override("font", fv)
+
+
+func _build_cards() -> void:
+	# a small cream note under the stage pill, with a coloured edge (gold news, red danger, green good news)
+	toast = PanelContainer.new()
+	toast_box = _box(Color(CREAM, 0.95), 12)
+	toast_box.border_width_left = 7
+	toast_box.content_margin_left = 18
+	toast_box.content_margin_right = 20
+	toast_box.content_margin_top = 8
+	toast_box.content_margin_bottom = 9
+	toast_box.shadow_color = Color(0, 0, 0, 0.3)
+	toast_box.shadow_size = 6
+	toast.add_theme_stylebox_override("panel", toast_box)
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(toast)
+	toast.anchor_left = 0.5
+	toast.anchor_right = 0.5
+	toast.anchor_top = 0.205
+	toast.anchor_bottom = 0.205
+	toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast_label = _label(toast, 18, INK)
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast.visible = false
+	# the big moments (a stage, a wave, stage clear, game over): a dark ribbon across the upper middle,
+	# fading out at both ends, with thin gold lines above and below
+	ribbon = Control.new()
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ribbon)
+	ribbon.anchor_right = 1.0
+	ribbon.anchor_top = 0.31
+	ribbon.anchor_bottom = 0.31
+	ribbon.offset_top = -50.0
+	ribbon.offset_bottom = 50.0
+	var dark := Color(0.04, 0.03, 0.06, 0.8)
+	var bg := _grad_rect(ribbon, [Color(dark, 0.0), dark, dark, Color(dark, 0.0)], [0.16, 0.36, 0.64, 0.84])
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for y in [0.0, 1.0]:
+		var ln := _grad_rect(ribbon, [Color(1, 1, 1, 0), Color(1, 1, 1, 0.95), Color(1, 1, 1, 0)], [0.24, 0.5, 0.76])
+		ln.anchor_right = 1.0
+		ln.anchor_top = y
+		ln.anchor_bottom = y
+		ln.offset_top = -1.0
+		ln.offset_bottom = 1.0
+		ribbon_lines.append(ln)
+	var rv := VBoxContainer.new()
+	rv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", -2)
+	rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ribbon.add_child(rv)
+	ribbon_kicker = _label(rv, 15, GOLD)
+	ribbon_kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spaced(ribbon_kicker, 4)
+	ribbon_title = _label(rv, 36, TEXT)
+	ribbon_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ribbon.visible = false
+	# the campfire's prompt: a cream card at the bottom with a big keycap ("Enter: the next adventure")
+	camp_card = PanelContainer.new()
+	var cb := _box(Color(CREAM, 0.94), 20, Color(BRASS, 0.85))
+	cb.content_margin_left = 14
+	cb.content_margin_right = 24
+	cb.content_margin_top = 10
+	cb.content_margin_bottom = 11
+	cb.shadow_color = Color(0, 0, 0, 0.35)
+	cb.shadow_size = 10
+	camp_card.add_theme_stylebox_override("panel", cb)
+	camp_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(camp_card)
+	camp_card.anchor_left = 0.5
+	camp_card.anchor_right = 0.5
+	camp_card.anchor_top = 1.0
+	camp_card.anchor_bottom = 1.0
+	camp_card.offset_bottom = -40.0
+	camp_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	camp_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var ch := HBoxContainer.new()
+	ch.add_theme_constant_override("separation", 16)
+	ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	camp_card.add_child(ch)
+	camp_key_box = PanelContainer.new()
+	var kb := _box(Color(0.24, 0.16, 0.1, 0.96), 9)
+	kb.border_color = Color(0.1, 0.06, 0.03)
+	kb.border_width_bottom = 4
+	kb.content_margin_left = 14
+	kb.content_margin_right = 14
+	kb.content_margin_top = 7
+	kb.content_margin_bottom = 8
+	camp_key_box.add_theme_stylebox_override("panel", kb)
+	camp_key_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	camp_key_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ch.add_child(camp_key_box)
+	camp_key = _label(camp_key_box, 18, Color(1.0, 0.9, 0.7))
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", -1)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ch.add_child(cv)
+	camp_kicker = _label(cv, 12, Color(0.66, 0.4, 0.12))
+	_spaced(camp_kicker, 3)
+	camp_title = _label(cv, 23, INK)
+	camp_sub = _label(cv, 13, INK_DIM)
+	camp_card.visible = false
+	_build_credits()
+
+
+func _build_credits() -> void:
+	credits = Control.new()
+	credits.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(credits)
+	credits_dark = ColorRect.new()
+	credits_dark.color = Color(0.01, 0.01, 0.025)
+	credits_dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	credits_dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	credits.add_child(credits_dark)
+	# the ending's own words, over the darkening scene
+	credits_story = VBoxContainer.new()
+	credits_story.add_theme_constant_override("separation", 14)
+	credits_story.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	credits.add_child(credits_story)
+	credits_story.anchor_left = 0.5
+	credits_story.anchor_right = 0.5
+	credits_story.anchor_top = 0.42
+	credits_story.anchor_bottom = 0.42
+	credits_story.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	credits_story.grow_vertical = Control.GROW_DIRECTION_BOTH
+	credits_head = _label(credits_story, 48, GOLD)
+	credits_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rule(credits_story, 360, Color(GOLD, 0.85))
+	credits_body = _label(credits_story, 20, TEXT)
+	credits_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	credits_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	credits_body.custom_minimum_size = Vector2(780, 0)
+	# the roll
+	credits_roll = VBoxContainer.new()
+	credits_roll.add_theme_constant_override("separation", 5)
+	credits_roll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	credits.add_child(credits_roll)
+	credits_roll.anchor_left = 0.5
+	credits_roll.anchor_right = 0.5
+	credits_roll.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	for row in CREDITS:
+		match row[0]:
+			"gap":
+				var gap := Control.new()
+				gap.custom_minimum_size = Vector2(0, 46)
+				credits_roll.add_child(gap)
+			"title":
+				var t := _label(credits_roll, 44, GOLD)
+				t.text = row[1]
+			"head":
+				var sp := Control.new()
+				sp.custom_minimum_size = Vector2(0, 18)
+				credits_roll.add_child(sp)
+				var h := _label(credits_roll, 14, Color(0.85, 0.66, 0.38))
+				h.text = String(row[1]).to_upper()
+				_spaced(h, 3)
+			"line":
+				var l := _label(credits_roll, 21, TEXT)
+				l.text = row[1]
+			"small":
+				var s := _label(credits_roll, 15, DIM)
+				s.text = row[1]
+	for c in credits_roll.get_children():
+		if c is Label:
+			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			c.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var ink := Color(0.01, 0.01, 0.025)
+	for top in [true, false]:  # the roll fades in at the bottom (under the buttons) and out at the top
+		var fade := _grad_rect(credits, [ink, Color(ink, 0.0)] if top else [Color(ink, 0.0), ink, ink], [0.0, 1.0] if top else [0.0, 0.55, 1.0])
+		fade.texture.fill_from = Vector2(0, 0)
+		fade.texture.fill_to = Vector2(0, 1)
+		fade.anchor_right = 1.0
+		fade.anchor_top = 0.0 if top else 1.0
+		fade.anchor_bottom = 0.0 if top else 1.0
+		fade.offset_top = 0.0 if top else -150.0
+		fade.offset_bottom = 110.0 if top else 0.0
+		fade.name = "FadeTop" if top else "FadeBottom"
+	credits_btns = HBoxContainer.new()
+	credits_btns.add_theme_constant_override("separation", 18)
+	credits.add_child(credits_btns)
+	credits_btns.anchor_left = 0.5
+	credits_btns.anchor_right = 0.5
+	credits_btns.anchor_top = 1.0
+	credits_btns.anchor_bottom = 1.0
+	credits_btns.offset_bottom = -34.0
+	credits_btns.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	credits_btns.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_pill(credits_btns, "Play another ending  (Enter)", func(): another_ending.emit(), 320.0, Color(CREAM, 0.96))
+	_pill(credits_btns, "Main menu", func(): ending_menu.emit(), 190.0, Color(CREAM, 0.75))
+	credits.visible = false
+
+
+## A short note (danger notes get a red edge, good news a green one). kind: "", warn, good, dev, boss.
+func say(text: String, t: float, kind := "") -> void:
+	if kind == "":
+		kind = _kind_of(text)
+	toast_label.text = text
+	toast_box.border_color = ACCENT.get(kind, GOLD)
+	toast.reset_size()
+	toast_t = t
+	toast_len = t
+
+
+static func _kind_of(text: String) -> String:
+	var low := text.to_lower()
+	if low.begins_with("dev"):
+		return "dev"
+	for w in ["down", "danger", "fell", "game over", "don't", "pinned", "trap"]:
+		if w in low:
+			return "warn"
+	for w in ["did it", "back on", "connected", "picked up", "+1", "you are ", "free", "open"]:
+		if w in low:
+			return "good"
+	return ""
+
+
+## A big moment: the ribbon. kicker = small spaced capitals above, title_text = the big line.
+var ribbon_next: Array = []  # a ribbon that waits for the story card to go
+var ribbon_args: Array = ["", "", ""]
+
+
+func announce(kicker: String, title_text: String, t := 3.0, kind := "") -> void:
+	if story.visible and story_t > 0.4:  # one card at a time: it shows when the story card has gone
+		ribbon_next = [kicker, title_text, t, kind]
+		return
+	ribbon_kicker.text = kicker.to_upper()
+	ribbon_kicker.visible = kicker != ""
+	ribbon_title.text = title_text
+	ribbon_title.visible = title_text != ""
+	var c: Color = ACCENT.get(kind, GOLD)
+	ribbon_kicker.add_theme_color_override("font_color", c.lightened(0.2))
+	for ln in ribbon_lines:
+		ln.modulate = c
+	ribbon_t = t
+	ribbon_len = t
+	ribbon_args = [kicker, title_text, kind]
+	ribbon.visible = true
+	toast_t = minf(toast_t, 0.0)  # one message at a time
+
+
+## The campfire card. key = the keycap ("Enter", "Space"), then three lines.
+func set_camp_card(on: bool, key := "", kicker := "", title_text := "", sub := "") -> void:
+	camp_card.visible = on and not credits.visible
+	if not on:
+		return
+	if camp_key.text != key or camp_title.text != title_text or camp_sub.text != sub or camp_kicker.text != kicker.to_upper():
+		camp_key.text = key
+		camp_kicker.text = kicker.to_upper()
+		camp_title.text = title_text
+		camp_sub.text = sub
+		camp_sub.visible = sub != ""
+		camp_card.reset_size()
+
+
+## The end: the ending's words over the darkening scene, then the credits roll on black, with
+## "Play another ending" (straight back to the final choice) and "Main menu" along the bottom.
+func show_credits(head: String, body: String) -> void:
+	credits_head.text = head
+	credits_body.text = body
+	credits_t = 0.0
+	credits.visible = true
+	credits.move_to_front()
+	credits_roll.visible = false
+	for n in [story, choice_box, choice_ui, puzzle_box, toast, ribbon, boss_box, tips, loadout_box, camp_card, ending_box]:
+		n.visible = false
+	for n in fight_ui:
+		n.visible = false
+	for c in cards:
+		c.panel.visible = false
+	hide_speech()
+
+
+func hide_credits() -> void:
+	if not credits.visible:
+		return
+	credits.visible = false
+	credits_t = -1.0
+	for n in fight_ui:
+		n.visible = true
+	for c in cards:
+		c.panel.visible = true
+
+
+func _tick_cards(delta: float) -> void:
+	card_clock += delta
+	if toast_t > 0.0:
+		toast_t -= delta
+		var age := toast_len - toast_t
+		var a := clampf(minf(age / 0.18, toast_t / 0.4), 0.0, 1.0)
+		toast.modulate.a = a
+		toast.offset_top = -10.0 * (1.0 - clampf(age / 0.18, 0.0, 1.0))
+	toast.visible = toast_t > 0.0 and not credits.visible
+	if ribbon_t > 0.0:
+		ribbon_t -= delta
+		var age := ribbon_len - ribbon_t
+		var grow := clampf(age / 0.3, 0.0, 1.0)
+		ribbon.modulate.a = clampf(minf(age / 0.22, ribbon_t / 0.6), 0.0, 1.0)
+		ribbon.pivot_offset = ribbon.size * 0.5
+		var s := 1.0 - 0.1 * pow(1.0 - grow, 3.0)
+		ribbon.scale = Vector2(s, s)
+	ribbon.visible = ribbon_t > 0.0 and not credits.visible
+	if not ribbon_next.is_empty() and (not story.visible or story_t <= 0.4):
+		var rn: Array = ribbon_next
+		ribbon_next = []
+		announce(rn[0], rn[1], minf(rn[2], 2.5), rn[3])
+	if camp_card.visible and camp_key.text == "Enter":  # the keycap glows softly: press me
+		var p := 0.5 + 0.5 * sin(card_clock * 3.5)
+		camp_key_box.modulate = Color(1, 1, 1).lerp(Color(1.35, 1.2, 0.95), p)
+	else:
+		camp_key_box.modulate = Color.WHITE
+	if credits_t < 0.0:
+		return
+	credits_t += delta * (4.0 if Input.is_key_pressed(KEY_SPACE) else 1.0)
+	var t := credits_t
+	var vp := root.get_viewport().get_visible_rect().size
+	credits_dark.modulate.a = clampf(t / 2.5, 0.0, 1.0) * 0.62 + clampf((t - CREDIT_STORY) / 1.5, 0.0, 1.0) * 0.36
+	for f in ["FadeTop", "FadeBottom"]:
+		credits.get_node(f).modulate.a = clampf((t - CREDIT_STORY) / 1.5, 0.0, 1.0)
+	credits_story.modulate.a = clampf(minf((t - 0.8) / 1.2, (CREDIT_STORY + 0.6 - t) / 0.8), 0.0, 1.0)
+	credits_btns.modulate.a = clampf((t - 3.0) / 1.0, 0.0, 1.0)
+	var rt := t - CREDIT_STORY - 0.6
+	credits_roll.visible = rt > 0.0
+	if credits_roll.visible:
+		var h := credits_roll.get_combined_minimum_size().y
+		credits_roll.position.y = maxf(vp.y + 10.0 - rt * CREDIT_SPEED, vp.y * 0.5 - h + 70.0)  # it stops on "Thank you"

@@ -120,6 +120,12 @@ func ambience(want: Array) -> void:
 			p.stop()
 
 
+## Build 19: the wind, rain and crowd loops hold while the game is paused.
+func set_paused(on: bool) -> void:
+	for bank in loops:
+		loops[bank].stream_paused = on
+
+
 func set_muted(on: bool) -> void:
 	muted = on
 	AudioServer.set_bus_mute(bus, on)
