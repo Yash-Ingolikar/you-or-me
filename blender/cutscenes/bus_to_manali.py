@@ -929,21 +929,23 @@ def stage(t):
         elif name == "frost":
             up, rub = smooth(.1, .5, u), smooth(.45, 1.5, u)
             look = 1 - .75 * smooth(1.6, 2.1, u)
-            sit(ana, t, -.27, 3, mix(-20, -62, up) * look - 6, -2, jolt)
+            sit(ana, t, -.33, 3, mix(-20, -62, up) * look - 6, -2, jolt)
             sit(ash, t, .27, -3 - 5 * smooth(2.0, 2.8, u), mix(-22, -48, smooth(1.8, 2.4, u)), 0, jolt)
             talk(ana, t, s1)
             ana.face.set(t, worry=mix(.4, 1, rub), look=(-14 * look, 2), seed=.9)
             ash.face.set(t, worry=.9, look=(-12, 0), seed=1.6)
             a = 6.5 * u
-            w = O + Vector((WX + .05, -.30 + .13 * math.cos(a) * rub, 1.10 + .10 * math.sin(a) * rub))
+            w = O + Vector((WX + .05, -.17 + .09 * math.cos(a) * rub, 1.09 + .08 * math.sin(a) * rub))
             back = 1 - smooth(1.5, 2.0, u)
+            ana.turn("spine_02", (0, 0, 1), -16 * up)
+            ana.turn("neck_01", (0, 0, 1), 12 * up)
             ana.reach("r", w + Vector((.03, .02, -.04)), up * mix(.55, 1, back), fingers=(-.25, -.3, 1), palm=(-1, 0, 0))
             ana.open_hand("r", up)
-            wipe((IX + WX, -.30, 1.10), .24 * rub)
+            wipe((IX + WX, -.16, 1.12), .235 * rub)
             cold.data.energy = 60
             for i, z in enumerate(trek):              # shapes beyond the glass, not yet clear
                 z.hide(False)
-                z.place(IX - 6.2 - .4 * (i % 2), 1.6 + i * 1.15 + .7 * (u - 1.5), -.15, (1, -.5), .86)
+                z.place(IX - 6.2 - .4 * (i % 2), 2.3 + i * 1.15 + .7 * (u - 1.5), -.15, (1, -.5), .86)
                 z.play("Stand", t * .12 + i * 1.7)
                 z.turn("Head", (1, 0, 0), 30)
             F.aim(cam, O + Vector((mix(.62, .52, u / 3.6), -1.32, 1.20)), O + Vector((-.34, -.02, 1.03)), 32, O + Vector((-.3, 0, 1.05)), 2.2, shake=.0015, t=t)
