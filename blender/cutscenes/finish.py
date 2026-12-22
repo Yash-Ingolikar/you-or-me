@@ -4,9 +4,11 @@
 
 Needs Pillow, numpy and ffmpeg. Sounds come from game/assets/sfx (CC0, see its CREDITS.md). No music, by rule."""
 import argparse
+import importlib
 import json
 import os
 import subprocess
+import sys
 from multiprocessing import Pool
 
 import numpy as np
@@ -296,7 +298,12 @@ def soundtrack(path):
         s = np.tile(body, (n // len(body) + 1, 1))[:n]
         out[:] += s * np.interp(T, [k[0] for k in keys], [k[1] for k in keys])[:, None]
 
-    {"manali_trap": trap_sounds, "train_to_mumbai": train_sounds, "cubbon_morning": park_sounds}[SCENE](put, bed)
+    ours = {"manali_trap": trap_sounds, "train_to_mumbai": train_sounds, "cubbon_morning": park_sounds}
+    if SCENE in ours:
+        ours[SCENE](put, bed)
+    else:       # every other scene keeps its cues beside it, in <scene>_sound.py
+        sys.path.insert(0, HERE)
+        importlib.import_module(SCENE + "_sound").sounds(put, bed, META, END)
     out = np.tanh(out * 0.95)
     out *= 0.89 / max(1e-6, np.abs(out).max())
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-i", "-", path], input=out.astype("<f4").tobytes(), check=True)
