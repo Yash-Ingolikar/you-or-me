@@ -41,6 +41,8 @@ func _ready() -> void:
 ## The track files for a scene. ResourceLoader.list_directory also works inside the exported game,
 ## where only the imported copies exist.
 func tracks(s: String) -> Array:
+	if s == "":  # build 23: a quiet scene (Cubbon's first, morning stage)
+		return []
 	if not lists.has(s):
 		var found := []
 		for f in ResourceLoader.list_directory(DIR + s):
@@ -103,6 +105,9 @@ func _start(k: int) -> void:
 	p.volume_db = SILENT_DB
 	p.play()
 	_fade(k, VOLUME_DB, false)
+	if held:  # build 23 fix: a scene change during a film or pause started a track underneath it
+		p.stream_paused = true
+		tweens[k].pause()
 
 
 func _next(k: int) -> void:  # a track ended: the next one in the same playlist

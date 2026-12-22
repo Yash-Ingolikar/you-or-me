@@ -110,7 +110,7 @@ const CAM_DIST := 14.16        # the shared high camera: 48 degrees down by defa
 const NAMES := ["Ash", "Ana"]
 const CAMP_AT := Vector3(700, 0, 0)            # far from the park: the camera's far plane hides one from the other
 const CAMP_SEATS := [Vector3(-0.3, 0, 2.3), Vector3(0.3, 0, 2.3)]
-const CAMP_ORBIT_SPEED := 0.075  # build 18: radians a second the campfire camera circles while you pack
+const CAMP_ORBIT_SPEED := 0.09  # build 18: radians a second the campfire camera circles while you pack
 ## The Cubbon constellation: a leaf on its stem (9 stars = 9 lanterns), and its lines.
 const LEAF := [Vector2(0, 0), Vector2(0, 1.5), Vector2(-1.8, 3.0), Vector2(-2.0, 5.0), Vector2(-1.1, 6.8),
 	Vector2(0, 8.0), Vector2(1.1, 6.8), Vector2(2.0, 5.0), Vector2(1.8, 3.0)]
@@ -306,6 +306,13 @@ var bond_hint := false       # between stages: keep the heroes where they are
 var revive_on := false
 var camp: Node3D             # the campfire set, built the first time a level is cleared
 var camp_on := false
+var camp_stray := 0.0  # build 23: seconds this PC has sat at the fire while the host is elsewhere
+var snap_wait := -1
+var dev_unlocked := false   # build 23: this PC typed the dev password
+var dev_partner_ok := false  # build 23 (host): the partner proved the password, so their dev commands count
+var preloading := {}
+var lose_snaps := 0  # test hook
+var cut_wait_t := 0.0  # build 23: how long this PC has waited for the partner to finish a film  # build 23: map files being read in the background  # build 23: after a level change, the level a snapshot must show before it is used
 var camp_t := 0.0
 var camp_light: OmniLight3D
 var camp_glow: Array = []
@@ -389,6 +396,7 @@ func _ready() -> void:
 	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; _update_slots(); net.host(); hud.lock_room(true))
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
+	hud.dev_password.connect(_try_dev_password)
 	hud.choose_pressed.connect(_choose)
 	hud.resume_pressed.connect(func(): _pause(false))
 	hud.menu_pressed.connect(_main_menu)
@@ -559,11 +567,20 @@ func _hero_state(pos: Vector3, rot: float, anim: Array) -> void:
 func _act(kind: String, dx: float, dz: float) -> void:
 	if is_client():
 		return
+	if kind.begins_with("dev_") and not dev_partner_ok:
+		return  # build 23: the host obeys dev commands only from a partner who unlocked dev mode with the password
 	_apply_act(other(), kind, Vector2(dx, dz))
 
 
 @rpc("authority", "unreliable_ordered")
 func _snap(data: Array) -> void:
+	if lose_snaps > 0:  # test hook --lose-snaps: as if the network dropped the updates after a level change
+		lose_snaps -= 1
+		return
+	if snap_wait >= 0:  # build 23: after a level change, drop snapshots sent before it (they still say "campfire")
+		if data.size() <= 31 or int(data[31]) != snap_wait:
+			return
+		snap_wait = -1
 	snap = data
 	stats.snaps += 1
 
@@ -572,7 +589,37 @@ func _snap(data: Array) -> void:
 func _events(evs: Array) -> void:
 	stats.events += evs.size()
 	for ev in evs:
+		if String(ev[0]) == "level" and "--lose-level-event" in OS.get_cmdline_user_args():
+			continue  # test hook: the worst case, the level message never arrives
 		_fx(ev)
+
+
+## Build 23: the dev password. Only a salted, stretched hash is kept here (the repo is public).
+const DEV_SALT := "yom-dev-2327fab77f3f3d17:"
+const DEV_HASH := "5e2aaf7c6a2dfc0470758d6aaf1e007ceedc1a502084e1a8c3e623a2d270ac1d"
+
+static func _dev_check(word: String) -> bool:
+	var h := (DEV_SALT + word.strip_edges()).sha256_text()
+	for i in 20000:
+		h = (DEV_SALT + h).sha256_text()
+	return h == DEV_HASH
+
+
+func _try_dev_password(word: String) -> void:
+	if not _dev_check(word):
+		_say("Wrong password", 1.5)
+		return
+	dev_unlocked = true
+	if is_client():
+		_dev_unlock.rpc_id(1, word.strip_edges())  # the host checks it again before it obeys our dev buttons
+	hud.toggle_dev()
+	_say("Dev mode unlocked", 1.5)
+
+
+@rpc("any_peer", "reliable")
+func _dev_unlock(word: String) -> void:
+	if not is_client() and word.length() < 64 and _dev_check(word):
+		dev_partner_ok = true
 
 
 ## Host: switch level. Load its arena, then the rules start its stage 1; the revive carries over (one per game).
@@ -703,14 +750,31 @@ func _process(delta: float) -> void:
 	_draw_fx(delta)
 	_draw_story(delta)
 	_send_state(delta)
-	if not camp_on and snap.size() > 28 and snap[0] == "campfire":
+	if not camp_on and snap.size() > 31 and snap[0] == "campfire" and (not is_client() or int(snap[31]) == arena_level):
 		_enter_camp()  # joined during the campfire
+	# build 23: self-heal. If this PC still sits at the fire while the host has moved on, follow the host.
+	camp_stray = camp_stray + delta if camp_on and snap.size() > 31 and String(snap[0]) not in ["campfire", ""] else 0.0
+	if camp_stray > 1.5:
+		print("net: left the campfire to follow the host (state %s, level %d)" % [snap[0], int(snap[31])])
+		camp_stray = 0.0
+		_ensure_arena(int(snap[31]))
+		_exit_camp()
+		_story_intro(int(snap[31]), true)  # the host waits for this PC to watch the journey film too
 	if is_client() and snap.size() > 43 and int(snap[43]) != host_hero:  # in case the roles message was missed
 		_roles(int(snap[43]))
 	if is_client() and snap.size() > 31 and int(snap[31]) != arena_level:
 		_ensure_arena(int(snap[31]))
+	# build 23: never wait forever for a partner who is not watching (their film never started); go on after 15 s
+	cut_wait_t = cut_wait_t + delta if cut_on and net.online and cut_done[me()] and not cut_done[other()] else 0.0
+	if cut_wait_t > 15.0:
+		print("cutscene: partner did not finish, going on")
+		_cut_end()
 	if camp_on:
 		_camp_frame(delta)
+	elif shot_close != null:  # test pictures only: close on one hero
+		var f := shot_close.global_transform.basis.z
+		cam.position = shot_close.global_position + Vector3(0, 1.25, 0) + f * 2.3 + f.cross(Vector3.UP) * 1.0
+		cam.look_at(shot_close.global_position + Vector3(0, 0.85, 0), Vector3.UP)
 	elif lineup_cam != Vector3.ZERO:  # test pictures only
 		cam.position = lineup_cam + Vector3(0, 1.6, 8.6)
 		cam.look_at(lineup_cam + Vector3(0, 0.95, 0), Vector3.UP)
@@ -724,6 +788,7 @@ func _process(delta: float) -> void:
 	if auto_quit > 0.0:
 		auto_quit -= delta
 		if auto_quit <= 0.0:
+			print("g2 where: level=%d camp=%s cut=%s hero=%s" % [arena_level, camp_on, cut_on, heroes[me()].position.round()])
 			print("g2 result: role=%s online=%s state=%s lanterns=%s wave=%s kills=%s hp=%s/%s potions=%s snaps=%d states=%d events=%d enemies_drawn=%d" % [
 				NAMES[me()], net.online, snap[0] if snap.size() else "-", snap[28] if snap.size() > 28 else "-", snap[1] if snap.size() else "-",
 				snap[10] if snap.size() else "-", snap[3] if snap.size() else "-", snap[4] if snap.size() else "-",
@@ -736,7 +801,7 @@ func _stages() -> Array:
 
 
 ## Which playlist fits right now (see Music.SCENES and assets/music/README.md).
-const MUSIC_BY_STAGE := [["cubbon", "cubbon", "cubbon_boss"], ["mumbai", "mumbai_chaos", "mumbai_chaos"],
+const MUSIC_BY_STAGE := [["", "cubbon", "cubbon_boss"],  # build 23 (Yash): no music in Cubbon's first, morning stage ["mumbai", "mumbai_chaos", "mumbai_chaos"],
 	["manali", "manali_boss", "manali_boss"], ["hampi", "hampi", "final"]]
 
 func _music_scene() -> String:
@@ -766,7 +831,7 @@ func _local_hero(delta: float) -> void:
 	var h: Node3D = heroes[i]
 	cool = maxf(0.0, cool - delta)
 	power_cd = maxf(0.0, power_cd - delta)
-	var typing := hud != null and hud.code_edit.has_focus()
+	var typing := hud != null and (hud.code_edit.has_focus() or hud.dev_typing())
 	var dir := Vector3.ZERO
 	var aim := Vector2.ZERO
 	var fire := false
@@ -892,7 +957,7 @@ func _move_hero(i: int, dir: Vector3, aim: Vector2, speed: float, delta: float, 
 	var a: HeroAnim = anims[i]
 	if _down(i):
 		a.set_base("Death01")
-	elif moving:
+	elif moving and i != ghost_of:  # build 23: the ghost glides, no walking
 		var fwd := Vector2(sin(h.rotation.y), cos(h.rotation.y))
 		a.set_base("Jog_Fwd", -1.0 if fwd.dot(Vector2(dir.x, dir.z)) < -0.3 else 1.0)
 	else:
@@ -1724,8 +1789,16 @@ func _fx(ev: Array) -> void:
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
 		"level":
+			if is_client():  # build 23 fix: the old campfire snapshot pulled this PC back to the fire (Yash: one of us stayed behind)
+				snap_wait = int(ev[1])
+				if "--lose-snaps" in OS.get_cmdline_user_args():
+					lose_snaps = 30
+				if snap.size() > 31:
+					snap = snap.duplicate()
+					snap[0] = "fight"
+					snap[31] = int(ev[1])
+			_ensure_arena(int(ev[1]))  # the new map first, so the heroes stand on its spawns
 			_exit_camp()
-			_ensure_arena(int(ev[1]))
 			_announce("Level %d" % (int(ev[1]) + 1), String(ev[2]), 3.5)
 			_story_intro(int(ev[1]), true)  # build 20: the journey film (train to Mumbai...) when there is one
 		"bolt":
@@ -2744,7 +2817,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				_use_power(0 if event.keycode == KEY_R else 1, aim_vec)
 		KEY_F1: set_quality("high" if quality == "low" else "low")
-		KEY_F3: hud.toggle_dev()
+		KEY_F3:  # build 23 (Yash): locked behind the dev password, in every build
+			if dev_unlocked:
+				hud.toggle_dev()
+			else:
+				hud.ask_dev_password()
 		KEY_V:
 			cam_yaw = 0.0
 			cam_pitch = deg_to_rad(48.0)
@@ -3120,7 +3197,11 @@ func _enter_camp() -> void:
 	if camp == null:
 		_build_camp()
 	camp_on = true
+	print("camp: in (level %d)" % arena_level)
 	camp_t = 0.0
+	if arena_level + 1 < ARENAS.size() and not preloading.has(ARENAS[arena_level + 1]):  # build 23: no long freeze on Enter
+		if ResourceLoader.load_threaded_request(ARENAS[arena_level + 1]) == OK:
+			preloading[ARENAS[arena_level + 1]] = true
 	camp_shape = CONSTELLATIONS[mini(arena_level, CONSTELLATIONS.size() - 1)]
 	lines_t = -1.0
 	camp.visible = true
@@ -3146,6 +3227,7 @@ func _exit_camp() -> void:
 	if not camp_on:
 		return
 	camp_on = false
+	print("camp: out (level %d)" % arena_level)
 	camp.visible = false
 	hold_on = false
 	cam.fov = 50.0
@@ -3171,7 +3253,7 @@ func _camp_frame(delta: float) -> void:
 	var both: bool = holding[0] and holding[1]
 	var lit: int = int(snap[28]) if snap.size() > 28 else 0
 	# hold Space; a window you are not in holds by itself (one-PC tests), and the solo partner holds with you
-	var typing := hud.code_edit.has_focus()
+	var typing := hud.code_edit.has_focus() or hud.dev_typing()
 	var want := autoplay or not get_window().has_focus() or (not typing and Input.is_key_pressed(KEY_SPACE))
 	if want != hold_on:
 		hold_on = want
@@ -3256,7 +3338,8 @@ func _camp_camera(delta: float) -> void:
 	# hands it settles behind the two of you, looking up at the lanterns and the stars.
 	var lit: int = int(snap[28]) if snap.size() > 28 else 0
 	var holding: bool = snap.size() > 30 and (bool(snap[29]) or bool(snap[30]))
-	var to_sky := 1.0 if (holding or lit > 0) else 0.0
+	# build 23 (Yash): keep circling the whole camp; look up at the sky only while you hold hands
+	var to_sky := 1.0 if holding and lit < Combat.LANTERNS else 0.0
 	camp_sky = move_toward(camp_sky, to_sky, delta / 2.5)
 	if camp_sky < 1.0:
 		camp_orbit += delta * CAMP_ORBIT_SPEED * (1.0 - camp_sky)
@@ -3420,7 +3503,15 @@ func _load_arena(l: int) -> Dictionary:
 	spawns = []
 	arena_level = l
 	_dress(l)
-	arena = load(ARENAS[l]).instantiate()
+	var t_arena0 := Time.get_ticks_msec()
+	var res: PackedScene
+	if preloading.has(ARENAS[l]):  # build 23: read in the background while the heroes sat at the fire
+		preloading.erase(ARENAS[l])
+		res = ResourceLoader.load_threaded_get(ARENAS[l]) as PackedScene
+	if res == null:
+		res = load(ARENAS[l])
+	print("timing: map file %d ms" % (Time.get_ticks_msec() - t_arena0))
+	arena = res.instantiate()
 	Instancing.merge(arena)
 	add_child(arena)
 	if l == 2:  # build 20: Manali's frozen puddles get the real ice look
@@ -3474,8 +3565,10 @@ func _load_arena(l: int) -> Dictionary:
 			o.omni_range = li[3]
 			o.shadow_enabled = false
 			arena.add_child(o)
+	var t_looks := Time.get_ticks_msec()
 	if not "--no-looks" in OS.get_cmdline_user_args():  # test hook: the maps as they were before build 21
 		looks.dress(arena, l, float(out.play), quality)
+	print("timing: arena %d loaded in %d ms, looks %d ms" % [l, t_looks - t_arena0, Time.get_ticks_msec() - t_looks])
 	looks.play = float(out.play)
 	_update_slots()
 	print("arena: %d gates, %d circle + %d box colliders, play %.0f" % [out.gates.size(),
@@ -3854,7 +3947,7 @@ func _villain_frame(delta: float) -> void:
 		var a: HeroAnim = anims[i]
 		if _down(i):
 			a.set_base("Death01")
-		elif moving:
+		elif moving and i != ghost_of:
 			a.set_base("Jog_Fwd")
 		else:
 			a.set_base("Idle")
@@ -4458,6 +4551,9 @@ func _shoot(path: String) -> void:
 		if arg.begins_with("--shot-credits="):
 			while hud.credits_t < float(arg.trim_prefix("--shot-credits=")):
 				await get_tree().process_frame
+			if "--jump-credits" in args:  # build 23: straight to the end card, as the Jump button does
+				hud._jump_credits()
+				await get_tree().create_timer(1.5).timeout
 	for arg in args:  # build 19: --shot-at=x,z puts both heroes there for a picture of that corner
 		if arg.begins_with("--shot-at="):
 			var xz := arg.trim_prefix("--shot-at=").split(",")
@@ -4466,6 +4562,11 @@ func _shoot(path: String) -> void:
 				combat.set_hero_pos(i, _flat(heroes[i].position))
 			cam_focus = heroes[0].position
 			await get_tree().create_timer(2.0).timeout
+	if "--shot-ghost" in args:  # build 23: a close picture of the spirit (after the final choice)
+		while not (ghost_of >= 0 and spirit_age > Combat.REVEAL_TIME + 9.0):  # after the story card
+			await get_tree().process_frame
+		shot_close = heroes[ghost_of]
+		await get_tree().create_timer(1.0).timeout
 	if "--shot-talk" in args:
 		while not (talk_showing and not fight_talk.is_empty() and fight_talk_t > 0.4):
 			await get_tree().process_frame
@@ -4596,6 +4697,7 @@ var cut_after := Callable()     # what to show when it ends (the story card)
 func _play_cut(path: String, after: Callable) -> bool:
 	if "--no-cuts" in OS.get_cmdline_user_args() or not ResourceLoader.exists(path):
 		return false
+	var t_cut := Time.get_ticks_msec()
 	var stream := load(path) as VideoStream
 	if stream == null:
 		return false
@@ -4612,7 +4714,7 @@ func _play_cut(path: String, after: Callable) -> bool:
 	heal_on = false
 	guard_on = false
 	revive_on = false
-	print("cutscene: ", path.get_file(), " ", snappedf(cut_len, 0.1), " s")
+	print("cutscene: ", path.get_file(), " ", snappedf(cut_len, 0.1), " s (started in %d ms)" % (Time.get_ticks_msec() - t_cut))
 	return true
 
 
@@ -4655,6 +4757,7 @@ func _cut_mark(who: int) -> void:
 
 
 func _cut_end() -> void:
+	cut_wait_t = 0.0
 	if not cut_on:
 		return
 	cut_on = false
@@ -4672,6 +4775,12 @@ var ghost_body: Node3D = null
 var ghost_body_anim: HeroAnim = null
 var ghost_light: OmniLight3D = null
 var ghost_mat: ShaderMaterial = null
+var ghost_veil: MeshInstance3D = null
+var shot_close: Node3D = null  # test hook --shot-ghost
+var ghost_trail := 0.0
+var ghost_last := Vector2.ZERO
+const GHOST_LIFT := 0.20
+const GHOST_BELT := 0.72  # metres from the feet to the belt on both heroes (pelvis bone 0.69 to 0.70)
 
 
 func _ghost_frame(delta: float, sp: int) -> void:
@@ -4681,10 +4790,20 @@ func _ghost_frame(delta: float, sp: int) -> void:
 		_set_ghost(want)
 	if ghost_body_anim != null:
 		ghost_body_anim.process(delta)
-	if ghost_of >= 0:  # the spirit floats a little above the ground
-		for c in heroes[ghost_of].get_children():
-			if c is Node3D:
-				(c as Node3D).position.y = 0.22 + 0.07 * sin(spirit_age * 2.2)
+	if ghost_of >= 0:  # the spirit floats: 0.20 m up, bobbing 4 cm (build 23, the same as the finale films)
+		var h: Node3D = heroes[ghost_of]
+		var lift := GHOST_LIFT + 0.04 * sin(spirit_age * 2.5)
+		for c in h.get_children():
+			if c is Node3D and c != ghost_light:
+				(c as Node3D).position.y = lift
+		ghost_mat.set_shader_parameter("cut_y", h.global_position.y + lift + GHOST_BELT)
+		var speed := (_flat(h.global_position) - ghost_last).length() / maxf(delta, 0.001)
+		ghost_last = _flat(h.global_position)
+		ghost_trail = move_toward(ghost_trail, clampf(speed / 5.0, 0.0, 1.0), delta * 3.0)
+		if is_instance_valid(ghost_veil):
+			ghost_veil.position.y = lift + GHOST_BELT + 0.02
+			ghost_veil.rotation.x = -0.12 * ghost_trail  # leans into the glide
+			(ghost_veil.material_override as ShaderMaterial).set_shader_parameter("trail", ghost_trail)
 
 
 func _set_ghost(i: int) -> void:
@@ -4698,10 +4817,14 @@ func _set_ghost(i: int) -> void:
 		ghost_body.queue_free()
 	if is_instance_valid(ghost_light):
 		ghost_light.queue_free()
+	if is_instance_valid(ghost_veil):
+		ghost_veil.queue_free()
+	ghost_veil = null
 	ghost_body = null
 	ghost_body_anim = null
 	ghost_light = null
 	ghost_of = i
+	print("ghost: ", i)
 	if i < 0:
 		return
 	var h: Node3D = heroes[i]
@@ -4723,7 +4846,35 @@ func _set_ghost(i: int) -> void:
 	ghost_light.omni_range = 4.5
 	ghost_light.position = Vector3(0, 1.1, 0)
 	h.add_child(ghost_light)
+	ghost_veil = MeshInstance3D.new()  # build 23: no legs, a veil
+	ghost_veil.mesh = _veil_mesh()
+	ghost_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ghost_veil.extra_cull_margin = 1.0
+	var vm := ShaderMaterial.new()
+	vm.shader = load("res://shaders/ghost_veil.gdshader")
+	vm.set_shader_parameter("tint", ghost_mat.get_shader_parameter("tint"))
+	ghost_veil.material_override = vm
+	h.add_child(ghost_veil)
+	ghost_last = _flat(h.global_position)
 	_puff(h.position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+
+
+## Build 23: the veil's grid. The shape (flare, wavy hem, trailing) is made in ghost_veil.gdshader; UV carries angle and depth.
+func _veil_mesh() -> ArrayMesh:
+	var seg := 40
+	var rings := 12
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in rings:
+		for k in seg:
+			var u0 := float(k) / seg
+			var u1 := float(k + 1) / seg
+			var v0 := float(r) / rings
+			var v1 := float(r + 1) / rings
+			for uv in [Vector2(u0, v0), Vector2(u1, v0), Vector2(u1, v1), Vector2(u0, v0), Vector2(u1, v1), Vector2(u0, v1)]:
+				st.set_uv(uv)
+				st.add_vertex(Vector3(uv.x, -uv.y, 0.0))
+	return st.commit()
 
 
 # ---------------------------------------------------------------- build 20: real-looking ice

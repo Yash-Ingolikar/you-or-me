@@ -62,15 +62,17 @@ const KINDS := [
 		"charge_windup": 0.7, "charge_speed": 13.0, "charge_len": 8.0, "charge_dmg": 26.0, "charge_cool": 6.0, "charge_min": 3.5},
 	{"hp": 70.0, "speed": 3.2, "dmg": 14.0, "reach": 0.0, "cool": 2.2, "radius": 0.45, "windup": 0.8,  # ice wraith
 		"ranged": true, "range": 13.0, "keep": 9.0},
-	{"hp": 2600.0, "speed": 3.0, "dmg": 38.0, "reach": 2.8, "cool": 1.4, "radius": 1.0, "windup": 0.95, "boss": true,  # alpha bear
-		"charge_windup": 0.8, "charge_speed": 16.0, "charge_len": 12.0, "charge_dmg": 32.0, "charge_cool": 5.5,
-		"summon_cool": 13.0, "summon_kind": WOLF, "summon_n": 3, "name": "The white alpha bear"},
+	# build 23 (Yash: the Manali boss fight felt tough): less health, softer hits, fewer wolves
+	{"hp": 1900.0, "speed": 3.0, "dmg": 28.0, "reach": 2.8, "cool": 1.6, "radius": 1.0, "windup": 1.05, "boss": true,  # alpha bear
+		"charge_windup": 0.95, "charge_speed": 15.0, "charge_len": 12.0, "charge_dmg": 24.0, "charge_cool": 7.5,
+		"summon_cool": 18.0, "summon_kind": WOLF, "summon_n": 2, "name": "The white alpha bear"},
 	# the masked man in his suit: cryo grenades onto circles, a dash, an ice floor that cracks in two halves, wraiths
-	{"hp": 5000.0, "speed": 2.8, "dmg": 34.0, "reach": 2.2, "cool": 1.2, "radius": 0.6, "windup": 0.7, "boss": true,
-		"throw_cool": 2.4, "throw_windup": 0.5, "throw_time": 1.0, "throw_r": 1.9, "throw_dmg": 24.0, "barrage": 3, "throw_look": "ice",
-		"charge_windup": 0.7, "charge_speed": 18.0, "charge_len": 12.0, "charge_dmg": 28.0, "charge_cool": 6.0, "charge_min": 5.0,
-		"grid_cool": 16.0, "grid_n": 5, "grid_step": 2.6, "grid_t": 1.5, "grid_dmg": 24.0,
-		"summon_cool": 14.0, "summon_kind": WRAITH, "summon_n": 2, "escape": 0.25, "name": "The masked man"},
+	# build 23 (Yash: too tough): about a third less health to chew through, slower and softer attacks, one wraith at a time
+	{"hp": 3400.0, "speed": 2.6, "dmg": 26.0, "reach": 2.2, "cool": 1.5, "radius": 0.6, "windup": 0.85, "boss": true,
+		"throw_cool": 3.3, "throw_windup": 0.65, "throw_time": 1.15, "throw_r": 1.9, "throw_dmg": 17.0, "barrage": 2, "throw_look": "ice",
+		"charge_windup": 0.9, "charge_speed": 16.0, "charge_len": 12.0, "charge_dmg": 20.0, "charge_cool": 8.5, "charge_min": 5.0,
+		"grid_cool": 22.0, "grid_n": 5, "grid_step": 2.6, "grid_t": 1.8, "grid_dmg": 16.0,
+		"summon_cool": 20.0, "summon_kind": WRAITH, "summon_n": 1, "escape": 0.25, "name": "The masked man"},
 	# ---- Hampi (build 16)
 	{"hp": 85.0, "speed": 4.0, "dmg": 15.0, "reach": 1.6, "cool": 1.0, "radius": 0.4, "windup": 0.5},  # monk
 	{"hp": 260.0, "speed": 2.0, "dmg": 28.0, "reach": 1.8, "cool": 1.7, "radius": 0.6, "windup": 0.95, "stone": 0.35},  # guardian
@@ -151,8 +153,8 @@ const MANALI_STAGES := [
 	{"name": "The blizzard climb", "waves": [{TREKKER: 6, WOLF: 4}, {TREKKER: 6, WOLF: 4, WRAITH: 1, "puzzle": "ice"},
 		{TREKKER: 8, WOLF: 8, BEAR: 1, WRAITH: 2}]},
 	{"name": "The cave trap", "waves": [{TREKKER: 6, WOLF: 4, "pin": true}, {TREKKER: 6, WOLF: 4, BEAR: 1},
-		{WOLF: 4, BEAR: 1, WRAITH: 2}, {WOLF: 4, ALPHA: 1}]},
-	{"name": "The peak", "waves": [{TREKKER: 6, WRAITH: 3, BEAR: 1}, {TREKKER: 3, WRAITH: 2, SUIT: 1}]},
+		{WOLF: 4, BEAR: 1, WRAITH: 2}, {WOLF: 2, ALPHA: 1}]},
+	{"name": "The peak", "waves": [{TREKKER: 6, WRAITH: 3, BEAR: 1}, {TREKKER: 3, WRAITH: 1, SUIT: 1}]},
 ]
 const HAMPI_STAGES := [
 	{"name": "Dusk at the stone bazaar", "waves": [{MONK: 6, MONKEY: 4}, {MONK: 6, MONKEY: 6, GUARDIAN: 1},

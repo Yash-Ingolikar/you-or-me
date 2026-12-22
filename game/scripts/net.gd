@@ -92,8 +92,15 @@ func _process(_delta: float) -> void:
 
 
 func _on_signal(msg: Dictionary) -> void:
-	match msg.get("type", ""):
+	# build 23 (security check): the lobby's messages are checked for the right types before use,
+	# and messages that need a connection are ignored until there is one
+	var kind: Variant = msg.get("type", "")
+	if not kind is String:
+		return
+	match kind:
 		"code":
+			if not msg.get("code") is String:
+				return
 			code = msg.code
 			_setup_rtc(1)
 			_say("Room code: %s  (waiting for your partner)" % code)
@@ -101,18 +108,27 @@ func _on_signal(msg: Dictionary) -> void:
 			_setup_rtc(2)
 			_say("Joined room %s, connecting..." % code)
 		"peer_joined":
+			if conn == null:
+				return
 			_say("Partner found, connecting...")
 			conn.create_offer()
 		"offer", "answer":
-			conn.set_remote_description(msg.type, msg.sdp)
+			if conn == null or not msg.get("sdp") is String:
+				return
+			conn.set_remote_description(kind, msg.sdp)
 		"ice":
-			conn.add_ice_candidate(msg.mid, int(msg.index), msg.name)
+			var idx: Variant = msg.get("index")
+			if conn == null or not msg.get("mid") is String or not msg.get("name") is String or not (idx is float or idx is int):
+				return
+			conn.add_ice_candidate(msg.mid, int(idx), msg.name)
 		"peer_left":
 			if not online:
 				_say("Partner left the room")
 		"error":
+			var why: String = str(msg.get("reason", ""))
 			_say({"no_room": "No room with that code", "room_full": "That room is full",
-				"code_taken": "Try Host again"}.get(msg.reason, "Lobby error: %s" % msg.reason))
+				"code_taken": "Try Host again", "too_many_tries": "Too many tries. Wait a minute, then try again",
+				"room_expired": "That room timed out. Create a new one"}.get(why, "Lobby error: %s" % why.left(60)))
 
 
 func _setup_rtc(my_id: int) -> void:

@@ -1184,6 +1184,54 @@ func toggle_dev() -> void:
 	dev_panel.visible = not dev_panel.visible
 
 
+## Build 23 (Yash): F3 asks for the dev password first. Enter tries it, Esc closes.
+signal dev_password(word: String)
+var dev_ask: PanelContainer
+var dev_field: LineEdit
+
+func ask_dev_password() -> void:
+	if dev_ask == null:
+		dev_ask = _story_panel(14)
+		root.add_child(dev_ask)
+		dev_ask.set_anchors_preset(Control.PRESET_CENTER)
+		dev_ask.custom_minimum_size = Vector2(340, 0)
+		dev_ask.position = Vector2(-170, -60)
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 10)
+		dev_ask.add_child(box)
+		var t := _label(box, 20, INK)
+		t.text = "Dev password"
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dev_field = LineEdit.new()
+		dev_field.secret = true
+		dev_field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dev_field.add_theme_font_size_override("font_size", 22)
+		box.add_child(dev_field)
+		var foot := _label(box, 13, INK_DIM)
+		foot.text = "Enter to unlock    ·    Esc to close"
+		foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dev_field.text_submitted.connect(func(w: String) -> void:
+			close_dev_password()
+			dev_password.emit(w))
+		dev_field.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+				close_dev_password()
+				dev_field.accept_event())
+	dev_field.text = ""
+	dev_ask.visible = true
+	dev_field.grab_focus()
+
+
+func close_dev_password() -> void:
+	if dev_ask != null:
+		dev_ask.visible = false
+		dev_field.release_focus()
+
+
+func dev_typing() -> bool:
+	return dev_ask != null and dev_ask.visible
+
+
 # ---------------------------------------------------------------- build 17: pause, room, campfire loadout, choice, Kylian
 
 signal resume_pressed
@@ -2285,6 +2333,7 @@ func _build_credits() -> void:
 	fp.add_child(fr)
 	Storybook.ornament(fr, "sparkle", Vector2(16, 16)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	credits_found = _label(fr, 16, Color(1.0, 0.9, 0.7))
+	_support_block()
 	for c in credits_roll.get_children():
 		if c is Label:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2354,7 +2403,8 @@ func _build_credits() -> void:
 func _jump_credits() -> void:
 	var vp := root.get_viewport().get_visible_rect().size
 	var h := credits_roll.get_combined_minimum_size().y
-	credits_t = CREDIT_STORY + 0.6 + (vp.y + 10.0 - (vp.y * 0.5 - h + 70.0)) / CREDIT_SPEED
+	var stop := vp.y - h - 150.0 if support_on else vp.y * 0.5 - h + 70.0
+	credits_t = CREDIT_STORY + 0.6 + (vp.y + 10.0 - stop) / CREDIT_SPEED
 
 
 ## A short note (danger notes get a red edge, good news a green one). kind: "", warn, good, dev, boss.
@@ -2421,6 +2471,45 @@ func set_camp_card(on: bool, key := "", kicker := "", title_text := "", sub := "
 
 ## The end: the ending's words over the darkening scene, then the credits roll on black, with
 ## "Play another ending" (straight back to the final choice) and "Main menu" along the bottom.
+## Build 23 (Yash): at the very end of the credits, a way to support the work by UPI. The ID and its QR code ship
+## only beside the game (support.txt, support_qr.png), never in the public repo. No file, no block.
+var support_on := false
+
+func _support_block() -> void:
+	var dir := OS.get_executable_path().get_base_dir()
+	var f := dir.path_join("support.txt")
+	if not FileAccess.file_exists(f):
+		return
+	var id := FileAccess.get_file_as_string(f).strip_edges().get_slice("\n", 0).strip_edges()
+	var ok := RegEx.create_from_string("^[A-Za-z0-9._-]{2,64}@[A-Za-z0-9]{2,32}$")
+	if ok.search(id) == null:
+		return
+	support_on = true
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 30)
+	credits_roll.add_child(gap)
+	var line := _label(credits_roll, 18, Color(1.0, 0.94, 0.84, 0.92))
+	line.text = "If you would like to support this work, you can pay by UPI"
+	var img := Image.load_from_file(dir.path_join("support_qr.png")) if FileAccess.file_exists(dir.path_join("support_qr.png")) else null
+	if img != null and not img.is_empty() and img.get_width() <= 2048:
+		var card := PanelContainer.new()
+		var cb := Storybook.box(Color(1.0, 0.97, 0.92), 10, Color(0.95, 0.75, 0.42), 2)
+		for side in ["left", "right", "top", "bottom"]:
+			cb.set("content_margin_" + side, 8)
+		card.add_theme_stylebox_override("panel", cb)
+		card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		credits_roll.add_child(card)
+		var qr := TextureRect.new()
+		qr.texture = ImageTexture.create_from_image(img)
+		qr.custom_minimum_size = Vector2(150, 150)
+		qr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		qr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		qr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		card.add_child(qr)
+	var idl := _label(credits_roll, 17, Color(0.95, 0.75, 0.42))
+	idl.text = "UPI ID:  " + id
+
+
 func show_credits(head: String, body: String, found := 1) -> void:
 	credits_head.text = head
 	credits_body.text = body
@@ -2496,7 +2585,9 @@ func _tick_cards(delta: float) -> void:
 	credits_roll.visible = rt > 0.0
 	if credits_roll.visible:
 		var h := credits_roll.get_combined_minimum_size().y
-		credits_roll.position.y = maxf(vp.y + 10.0 - rt * CREDIT_SPEED, vp.y * 0.5 - h + 70.0)  # it stops on "Thank you"
+		# it stops on "Thank you" (build 23: and with the UPI block, just above the buttons)
+		var stop := vp.y - h - 150.0 if support_on else vp.y * 0.5 - h + 70.0
+		credits_roll.position.y = maxf(vp.y + 10.0 - rt * CREDIT_SPEED, stop)
 
 
 # ---------------------------------------------------------------- build 20: story cutscenes
