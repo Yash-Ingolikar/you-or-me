@@ -904,7 +904,7 @@ def stage(t):
         lamp(fill, look + Vector((1.6, -1.4, -0.2)), look, 26)
         lamp(rim, GP + Vector((2.2, 1.4, 3.6)), look, 150)
         glow.data.energy = 60 * pulse
-        F.aim(cam, look + Vector((mix(0.62, 0.40, q), mix(-2.55, -2.2, q), -0.28)), look + Vector((-0.02, 0, mix(-0.02, 0.10, q))), 46, fist + Vector((0, 0, -0.2)), 2.4, t=t)
+        F.aim(cam, look + Vector((mix(0.62, 0.40, q), mix(-2.60, -2.36, q), -0.28)), look + Vector((-0.02, 0, mix(-0.04, -0.06, q))), 44, fist + Vector((0, 0, -0.2)), 2.4, t=t)
     elif name == "two":
         giant(t, 1.0, 16, 8)
         turn = smooth(2.6, 3.5, u)
