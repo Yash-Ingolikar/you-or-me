@@ -470,7 +470,7 @@ func _start_from_title(l: int) -> void:
 		_go_level(l)
 	combat.reset()
 	_announce("%s  ·  Stage 1 of %d" % [Combat.LEVELS[l].name, _stages().size()], _stages()[0].name, 3.0)
-	_story_intro(l)
+	_story_intro(l, l == 0)  # build 20: a new story opens with the Cubbon morning film
 
 
 func _leave_title() -> void:
@@ -534,7 +534,12 @@ func _on_partner() -> void:
 			elif arg.begins_with("--dev="):
 				_apply_act(me(), "dev_" + arg.trim_prefix("--dev="), Vector2.ZERO)
 	_say("Connected! You are %s" % NAMES[me()], 3.0)
-	_story_intro(arena_level)
+	if not is_client():  # build 20: the host says whether this start gets the opening film, on both PCs
+		var fresh := from_title and arena_level == 0 and combat.state == "fight" and combat.stage == 0
+		for arg in OS.get_cmdline_user_args():
+			if arg == "--camp" or arg.begins_with("--stage=") or arg.begins_with("--dev="):
+				fresh = false
+		_open_story.rpc(arena_level, fresh)
 	_update_slots()
 
 
@@ -1704,7 +1709,7 @@ func _fx(ev: Array) -> void:
 			_exit_camp()
 			_ensure_arena(int(ev[1]))
 			_announce("Level %d" % (int(ev[1]) + 1), String(ev[2]), 3.5)
-			_story_intro(int(ev[1]))
+			_story_intro(int(ev[1]), true)  # build 20: the journey film (train to Mumbai...) when there is one
 		"bolt":
 			if enemy_views.has(ev[1]):
 				_puff(enemy_views[ev[1]].node.position + Vector3(0, 1.5, 0), Color(0.4, 1.6, 2.0), 6, 0.25)
@@ -3712,10 +3717,20 @@ func _build_story_props() -> void:
 
 
 ## A story card when a level starts: where you are, and how you got here.
-func _story_intro(l: int) -> void:
-	if hud != null and l < STORY_INTRO.size():
-		hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
-		intro_t = INTRO_SHOT  # build 18: open wide and low over the place (its landmarks), then settle in
+func _story_intro(l: int, film := false) -> void:
+	var card := func() -> void:
+		if hud != null and l < STORY_INTRO.size():
+			hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
+			intro_t = INTRO_SHOT  # build 18: open wide and low over the place (its landmarks), then settle in
+	if film and CUT_LEVEL.has(l) and _play_cut(CUT_LEVEL[l], card):
+		return  # build 20: the film first, then the level's card
+	card.call()
+
+
+## Build 20: the host starts the level's story on both PCs together (the opening film on a new game).
+@rpc("authority", "reliable", "call_local")
+func _open_story(l: int, film: bool) -> void:
+	_story_intro(l, film)
 
 
 func _hint(key: String, text: String, t: float) -> void:
@@ -4524,6 +4539,9 @@ func _shoot(path: String) -> void:
 
 ## The cave trap, from the cutscene thread: one video for each hero who can be caught.
 const CUT_TRAP := "res://assets/cutscenes/manali_trap_%s.ogv"
+## Films from the cutscene thread that start a level: the opening walk (a new game) and the train to Mumbai.
+## A missing file means the level's story card shows instead, so they start playing once the files exist.
+const CUT_LEVEL := {0: "res://assets/cutscenes/cubbon_morning.ogv", 1: "res://assets/cutscenes/train_to_mumbai.ogv"}
 const CUT_SPARE := 8.0  # seconds past the video's end before the fight goes on anyway
 
 var cut_on := false             # a cutscene is playing: the fight, the music and both heroes wait
