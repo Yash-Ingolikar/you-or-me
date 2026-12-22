@@ -837,6 +837,13 @@ func _init() -> void:
 		check(c.state == "choice", "one pick alone waits for the other")
 		c.choose(1, pair[1])
 		check(c.reveal_t > 0.0, "both answers are shown before anything happens")
+		if pair[0] != pair[1]:  # build 20: different answers -> both see them, then choose again
+			check(c.state == "choice" and c.picks == [-1, -1], "different answers: choose again")
+			c.choose(0, 1)
+			check(c.picks[0] == -1, "no new answer while both answers are still on screen")
+			c.step(Combat.REVEAL_TIME + 0.1)
+			c.choose(0, 2)
+			c.choose(1, 2)
 		c.reveal_t = 0.0
 		if pair == [1, 1]:
 			check(c.state == "fight" and c.heroes[1].spirit and c.finale, "She stays: Ana becomes a spirit, the fight goes on")
@@ -864,8 +871,8 @@ func _init() -> void:
 						c.step(0.05)
 		finals[str(pair)] = c.ending
 	print("  endings: %s" % str(finals))
-	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_potion" and finals.get("[2, 2]") == "villain_puppet"
-		and finals.get("[3, 3]") == "villain_kill", "all four kinds of ending can be reached")
+	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_puppet" and finals.get("[2, 2]") == "villain_puppet"
+		and finals.get("[3, 3]") == "villain_kill", "every ending can be reached, and different answers choose again")
 
 	# build 17: his kit, and the heroes the game plays must be beatable
 	c = fresh()

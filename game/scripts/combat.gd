@@ -838,10 +838,10 @@ func step(dt: float) -> void:
 	if state == "campfire":
 		_campfire(dt)
 		return
-	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
-		return
-	if reveal_t > 0.0:  # both answers on screen
+	if reveal_t > 0.0:  # both answers on screen (build 20: also after different answers, before choosing again)
 		reveal_t -= dt
+		return
+	if state == "choice" or state == "ending":  # waiting on both picks / the ending card
 		return
 	if state == "loot":
 		_loot(dt)
@@ -1595,7 +1595,7 @@ func _start_choice(id: int) -> void:
 
 ## A player's secret pick (index into PICKS). Solo: the game copies the player's pick for the partner.
 func choose(i: int, pick: int) -> void:
-	if state != "choice" or picks[i] >= 0 or pick < 0 or pick >= PICKS.size():
+	if state != "choice" or picks[i] >= 0 or pick < 0 or pick >= PICKS.size() or reveal_t > 0.0:
 		return
 	picks[i] = pick
 	events.append(["picked", i])
@@ -1624,9 +1624,11 @@ func _resolve_choice() -> void:
 		state = "fight"
 		events.append(["sacrifice", sacrificed])
 		return
-	var goal := "potion" if a != b else ("puppet" if a == 2 else "kill")
-	if a != b:
+	if a != b:  # build 20 (Yash): different answers are not an ending: you see both, then choose again
 		events.append(["mismatch"])
+		picks = [-1, -1]
+		return
+	var goal := "puppet" if a == 2 else "kill"
 	state = "villain"
 	villain = {"id": id, "goal": goal, "move": Vector2.ZERO, "t": 0.0, "touch": [0.0, 0.0], "skin_t": 0.0,
 		"cd": {"hurl": 1.0, "slam": 2.0, "charge": 2.0, "puppets": 4.0, "skin": 3.0}, "dash_t": 0.0, "dash": Vector2.ZERO, "hit": []}
@@ -1784,6 +1786,8 @@ func _ending(kind: String) -> void:
 	ending = kind
 	shots.clear()
 	lobs.clear()
+	cells.clear()  # build 20: no attack tiles left on the floor under the ending
+	zones.clear()
 	events.append(["ending", kind])
 
 

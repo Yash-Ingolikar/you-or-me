@@ -187,7 +187,7 @@ const BOSS_HINTS := {3: "The gardener brute! Watch for his slam and his charge",
 const SUMMON_LINES := {3: "The gardener whistles... his dogs come running!", 13: "The alpha howls... the wolves answer!",
 	14: "He calls the ice wraiths down from the peak!", 19: "The colossus stamps: the guardians wake up!",
 	20: "The Hollow Bell rings... his monks pour in!"}
-const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Touch each hero to make them your puppets",
+const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Defeat both heroes and make them your puppets",
 	"kill": "Bring both heroes down"}
 const ENDINGS := {
 	"good_ash": ["He stayed", "Ash gave his life so Ana could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAna walks home alone, under a sky with one new star."],
@@ -384,7 +384,7 @@ func _ready() -> void:
 	net = Net.new()
 	net.name = "Net"
 	add_child(net)
-	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; net.host(); hud.lock_room(true))
+	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; _update_slots(); net.host(); hud.lock_room(true))
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
 	hud.choose_pressed.connect(_choose)
@@ -464,6 +464,7 @@ func _start_from_title(l: int) -> void:
 	if is_client():
 		return
 	host_hero = hud.hero_pick  # build 18: solo as Ash or Ana (the game plays the other)
+	_update_slots()  # build 20 fix: Ana's bar showed Ash's weapons until the wheel was turned
 	_leave_title()
 	if l != arena_level:
 		_go_level(l)
@@ -1281,6 +1282,12 @@ func _sound(ev: Array) -> void:
 		"pinned": sfx.play("crumble")
 		"unpinned", "thaw": sfx.play("ice", null, 0.8)
 		"ending": sfx.play("villain_die" if str(ev[1]).begins_with("good") or ev[1] == "villain_lost" else "villain")
+		# build 20: moves that had no sound
+		"vslam": sfx.play("boom", Vector3(ev[1], 0.5, ev[2]), 0.8)
+		"vcharge": sfx.play("roar", null, 0.9)
+		"vpuppets": sfx.play("villain", null, 0.8)
+		"vskin": sfx.play("clang", null, 0.7)
+		"looted": sfx.play("power", heroes[ev[1]].position, 1.2)
 
 
 func _fx(ev: Array) -> void:
@@ -1378,8 +1385,10 @@ func _fx(ev: Array) -> void:
 				else:
 					hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
 				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0))
-		"mismatch":
-			pass  # the reveal says it; the villain card follows
+		"mismatch":  # build 20: the reveal says it, then both choose again
+			hud.mark_pick(-1)
+			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
+				_announce("Different answers", "Choose again, together", 3.0, "warn"))
 		"villain":
 			var g: String = str(ev[1])
 			var how := "WASD walks him. Left click hurls a boulder, right click slams the ground. R stone charge, F puppet call, B stone skin."
@@ -1620,18 +1629,7 @@ func _fx(ev: Array) -> void:
 				"avalanche", "star", "barrage":  # where it will come down
 					_zone(3.0, at, r, 0.9, Color(1.0, 0.85, 0.6, 0.8), Color.WHITE, false)
 				"icewall":  # a wall of ice across the aim (it melts with a "thaw")
-					var wn := MeshInstance3D.new()
-					var wb := BoxMesh.new()
-					wb.size = Vector3(float(ev[5]) * 2.0, 1.6, 0.9)
-					wn.mesh = wb
-					var im := StandardMaterial3D.new()
-					im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-					im.albedo_color = Color(0.7, 0.9, 1.0, 0.55)
-					im.emission_enabled = true
-					im.emission = Color(0.4, 0.7, 1.0)
-					im.emission_energy_multiplier = 0.6
-					im.roughness = 0.1
-					wn.material_override = im
+					var wn := _ice_cluster(Vector3(float(ev[5]) * 2.0, 1.6, 0.9), 0.55)
 					add_child(wn)
 					wn.position = at + Vector3(0, 0.8, 0)
 					wn.rotation.y = -float(ev[6])
@@ -2205,10 +2203,16 @@ func _draw_aim_hampi(w: String, hp: Vector2, dir: Vector2, im: ImmediateMesh, h:
 			for k in int(wd.fan):
 				var d2 := dir.rotated((k - (wd.fan - 1) / 2.0) * wd.spread)
 				var hit := _first_along(hp, d2, wd.range)
-				_ribbon(im, PackedVector3Array([Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6),
-					Vector3(hp.x + d2.x * hit[0], 0.07, hp.y + d2.y * hit[0])]), d2, 0.045, 0.9, Color(0.6, 0.9, 1.0))
+				var a := Vector3(hp.x + d2.x * 0.6, 0.07, hp.y + d2.y * 0.6)
+				var b := Vector3(hp.x + d2.x * hit[0], 0.07, hp.y + d2.y * hit[0])
+				# build 20: on white snow a pale line vanished: a dark ink edge under a deep ice-blue core, and a shard tip
+				_ribbon(im, PackedVector3Array([a, b]), d2, 0.1, 0.8, Color(0.04, 0.1, 0.26))
+				_ribbon(im, PackedVector3Array([a, b]), d2, 0.045, 1.0, Color(0.2, 0.68, 1.0))
+				var tip := Vector3(d2.x, 0, d2.y)
+				_ribbon(im, PackedVector3Array([b - tip * 0.45, b, b + tip * 0.35]), d2, 0.16, 1.0, Color(0.06, 0.2, 0.5))
+				_ribbon(im, PackedVector3Array([b - tip * 0.32, b, b + tip * 0.22]), d2, 0.08, 1.0, Color(0.55, 0.9, 1.0))
 				if not hit[1].is_empty() and n < aim_targets.size():
-					_target_ring(n, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(0.6, 0.9, 1.0, 0.9))
+					_target_ring(n, hit[1].pos, Combat.KINDS[hit[1].kind].radius, Color(0.1, 0.42, 0.95, 1.0))
 					n += 1
 		"rocket":  # flies straight as far as you aim (build 19); bursts on the first enemy or there; the ring shows the blast
 			var hit := _first_along(hp, dir, clampf(aim_vec.length(), 3.0, wd.range))
@@ -3392,6 +3396,9 @@ func _load_arena(l: int) -> Dictionary:
 	arena = load(ARENAS[l]).instantiate()
 	Instancing.merge(arena)
 	add_child(arena)
+	if l == 2:  # build 20: Manali's frozen puddles get the real ice look
+		for m in arena.find_children("Ice_*", "MeshInstance3D", true, false):
+			(m as MeshInstance3D).material_override = _ice_mat(0.86, 0.0)
 	var out := {"gates": [], "colliders": {}, "play": 30.0}
 	for n in arena.find_children("*", "Node3D", true, false):
 		if not n.has_meta("extras"):
@@ -3495,6 +3502,7 @@ func _dress(l: int) -> void:
 		_make_hero(i, OUTFITS[l][i], old.position, old.rotation.y)
 		old.queue_free()
 	spirit_set = -2  # see-through spirits get set again on the new models
+	_set_ghost(-1)
 
 
 func _make_meshes() -> void:
@@ -3676,18 +3684,7 @@ func _prefill(l: int) -> void:
 
 
 func _build_story_props() -> void:
-	ice_block = MeshInstance3D.new()
-	var ib := BoxMesh.new()
-	ib.size = Vector3(1.3, 1.9, 1.3)
-	ice_block.mesh = ib
-	var im := StandardMaterial3D.new()
-	im.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	im.albedo_color = Color(0.72, 0.9, 1.0, 0.45)
-	im.emission_enabled = true
-	im.emission = Color(0.35, 0.65, 1.0)
-	im.emission_energy_multiplier = 0.5
-	im.roughness = 0.05
-	ice_block.material_override = im
+	ice_block = _ice_cluster(Vector3(1.3, 1.9, 1.3), 0.42)  # build 20: a crystal of real-looking ice
 	ice_block.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ice_block.visible = false
 	add_child(ice_block)
@@ -4123,18 +4120,13 @@ func _draw_story(delta: float) -> void:
 	var ek := String(snap[36])
 	if st == "ending" and ek != ending_shown and ENDINGS.has(ek):
 		ending_shown = ek  # build 19: the ending's words over the darkening scene, then the credits roll
-		hud.show_credits(ENDINGS[ek][0], ENDINGS[ek][1] + "\n\nThe other answers lead to other endings.")
+		hud.show_credits(ENDINGS[ek][0], ENDINGS[ek][1] + "\n\nThe other answers lead to other endings.", Save.see_ending(ek))
 		fight_talk.clear()
 	elif st != "ending" and ending_shown != "":
 		ending_shown = ""
 		hud.hide_credits()
-	# the sacrificed hero: a see-through spirit
-	var sp := _spirit()
-	if sp != spirit_set:
-		for i in 2:
-			for m in heroes[i].find_children("*", "GeometryInstance3D", true, false):
-				(m as GeometryInstance3D).transparency = 0.6 if i == sp else 0.0
-		spirit_set = sp
+	# the sacrificed hero (build 20): the body falls where they stood; they walk on as a glowing spirit
+	_ghost_frame(delta, _spirit())
 	var sh: Array = snap[39] if snap[39] is Array else [0.0, 0.0]
 	for i in 2:
 		shields[i].visible = float(sh[i]) > 0.0 and not camp_on
@@ -4146,9 +4138,7 @@ func _draw_story(delta: float) -> void:
 	if camp_on:
 		amb.append("amb_fire")
 	elif not title_on:
-		if arena_level == 1:
-			amb.append("amb_crowd")
-		elif arena_level == 2:
+		if arena_level == 2:  # build 20: no crowd noise under Mumbai's fights (Yash)
 			amb.append("amb_wind")
 		if weather_kind == "rain":
 			amb.append("amb_rain")
@@ -4179,7 +4169,7 @@ func _weather(delta: float, st: String) -> void:
 		if bolt_t <= 0.0:
 			bolt_t = randf_range(5.0, 11.0)
 			flash_t = 0.3
-			get_tree().create_timer(randf_range(0.3, 1.2)).timeout.connect(func(): sfx.play("boom", null, 0.42, 2.0))
+			get_tree().create_timer(randf_range(0.3, 1.2)).timeout.connect(func(): sfx.play("thunder", null, randf_range(0.85, 1.05)))
 	lightning.light_energy = 0.0 if flash_t <= 0.0 else (3.5 if fmod(flash_t, 0.12) > 0.05 else 1.2) * flash_t / 0.3
 
 
@@ -4614,3 +4604,101 @@ func _cut_end() -> void:
 	if cut_after.is_valid():
 		cut_after.call()
 	cut_after = Callable()
+
+
+# ---------------------------------------------------------------- build 20: the one who stays
+
+var ghost_of := -1        # which hero walks as a spirit now (their body lies where they fell)
+var spirit_age := 0.0
+var ghost_body: Node3D = null
+var ghost_body_anim: HeroAnim = null
+var ghost_light: OmniLight3D = null
+var ghost_mat: ShaderMaterial = null
+
+
+func _ghost_frame(delta: float, sp: int) -> void:
+	spirit_age = spirit_age + delta if sp >= 0 else 0.0
+	var want := sp if sp >= 0 and spirit_age > Combat.REVEAL_TIME - 0.2 else -1  # after both answers were shown
+	if want != ghost_of:
+		_set_ghost(want)
+	if ghost_body_anim != null:
+		ghost_body_anim.process(delta)
+	if ghost_of >= 0:  # the spirit floats a little above the ground
+		for c in heroes[ghost_of].get_children():
+			if c is Node3D:
+				(c as Node3D).position.y = 0.22 + 0.07 * sin(spirit_age * 2.2)
+
+
+func _set_ghost(i: int) -> void:
+	if ghost_of >= 0 and ghost_of < heroes.size() and is_instance_valid(heroes[ghost_of]):
+		for m in heroes[ghost_of].find_children("*", "GeometryInstance3D", true, false):
+			(m as GeometryInstance3D).material_override = null
+		for c in heroes[ghost_of].get_children():
+			if c is Node3D and c != ghost_light:
+				(c as Node3D).position.y = 0.0
+	if is_instance_valid(ghost_body):
+		ghost_body.queue_free()
+	if is_instance_valid(ghost_light):
+		ghost_light.queue_free()
+	ghost_body = null
+	ghost_body_anim = null
+	ghost_light = null
+	ghost_of = i
+	if i < 0:
+		return
+	var h: Node3D = heroes[i]
+	ghost_body = load(OUTFITS[maxi(worn, 0)][i]).instantiate()  # the body: the same hero, fallen
+	add_child(ghost_body)
+	ghost_body.position = h.position
+	ghost_body.rotation.y = h.rotation.y
+	ghost_body_anim = HeroAnim.make(ghost_body)
+	ghost_body_anim.set_base("Death01")
+	if ghost_mat == null:
+		ghost_mat = ShaderMaterial.new()
+		ghost_mat.shader = load("res://shaders/ghost.gdshader")
+	ghost_mat.set_shader_parameter("tint", Color(0.55, 0.82, 1.0) if i == Combat.ASH else Color(1.0, 0.62, 0.78))
+	for m in h.find_children("*", "GeometryInstance3D", true, false):
+		(m as GeometryInstance3D).material_override = ghost_mat
+	ghost_light = OmniLight3D.new()
+	ghost_light.light_color = Color(0.6, 0.85, 1.0) if i == Combat.ASH else Color(1.0, 0.7, 0.85)
+	ghost_light.light_energy = 1.4
+	ghost_light.omni_range = 4.5
+	ghost_light.position = Vector3(0, 1.1, 0)
+	h.add_child(ghost_light)
+	_puff(h.position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
+
+
+# ---------------------------------------------------------------- build 20: real-looking ice
+
+func _ice_mat(body: float, bend: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/ice.gdshader")
+	m.set_shader_parameter("body", body)
+	m.set_shader_parameter("bend", bend)
+	return m
+
+
+## A block of ice with crystal shards growing out of it (the cave trap, Ana's ice wall).
+func _ice_cluster(sz: Vector3, body: float) -> MeshInstance3D:
+	var mat := _ice_mat(body, 0.04)
+	var main := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz * Vector3(0.92, 0.94, 0.92)
+	main.mesh = bm
+	main.material_override = mat
+	var r := RandomNumberGenerator.new()
+	r.seed = int(sz.x * 100.0 + sz.y * 10.0)
+	var n := 4 + int(sz.x * 1.5)
+	for k in n:
+		var sh := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		var h := r.randf_range(0.45, 0.95) * sz.y
+		pm.size = Vector3(r.randf_range(0.25, 0.45), h, r.randf_range(0.25, 0.4))
+		sh.mesh = pm
+		sh.material_override = mat
+		var along := (float(k) + 0.5) / n - 0.5
+		sh.position = Vector3(along * sz.x * 0.95, -sz.y * 0.5 + h * 0.45, r.randf_range(-0.5, 0.5) * sz.z * 0.9)
+		sh.rotation = Vector3(r.randf_range(-0.35, 0.35), r.randf_range(0, TAU), r.randf_range(-0.45, 0.45))
+		sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		main.add_child(sh)
+	return main

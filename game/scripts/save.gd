@@ -35,3 +35,17 @@ static func set_mute(on: bool) -> void:
 	var d := read()
 	d.mute = on
 	write(d)
+
+
+## Build 20: which of the four endings this PC has seen (the credits say "n / 4 endings discovered").
+const ENDING_KINDS := ["good_ash", "good_ana", "villain_puppet", "villain_kill"]
+
+
+static func see_ending(kind: String) -> int:
+	var d := read()
+	var seen: Array = d.get("endings", []) if d.get("endings", []) is Array else []
+	if kind in ENDING_KINDS and not kind in seen:
+		seen.append(kind)
+	d.endings = seen
+	write(d)
+	return seen.filter(func(k): return k in ENDING_KINDS).size()
