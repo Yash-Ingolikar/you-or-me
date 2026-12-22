@@ -22,7 +22,8 @@ If a TURN relay is added, the lobby must make short-lived passwords (an hour or 
 send those to the game. The key itself never goes in the game.
 
 ## The public build
-- Export the public version: no F3 dev mode, no `dev_` commands accepted from the partner, no test command-line options, no `tests/`, no benchmark files.
+- F3 dev mode ships, but asks for a password first. The password is never written in this repository, and the host refuses `dev_` commands from the partner.
+- Export the public version: no test command-line options, no `tests/`, no benchmark files.
 - Ship `docs/release/THIRD-PARTY-NOTICES.txt` next to the exe (the licences ask for it).
 - Put the SHA-256 of the zip on the download page, so a changed copy can be spotted.
 
