@@ -380,7 +380,7 @@ def stage(t):
             y = -20.3 - .5 * V_JOG * max(0.0, run - lag) * smooth(0, .8, run)
             who.hide(False)
             who.place(x, y, 0, (0, -1))
-            who.play("Idle_Loop", t * .8, True, "Jog_Fwd_Loop", smooth(.6 + lag, 1.1 + lag, u), t)
+            who.play("Idle_Loop", t * .8, True, "Jog_Fwd_Loop", smooth(.6 + lag, 1.1 + lag, u), t * .65)
         ash.reach("r", ash.head("upperarm_r") + Vector((-.06, -.6, .08)), smooth(.1, .4, u) * (1 - go), fingers=(0, -1, .05), palm=(.3, 0, -1))
         talk(ash, t, s2)
         F.aim(cam, (mix(-1.5, -1.2, k), mix(-16.6, -17.6, k), mix(1.35, 1.2, k)), (0.05, -27, .95), 32, (0, -21, 1), 5.0, shake=.006, t=t)
@@ -413,7 +413,7 @@ def stage(t):
         key.data.color = (.80, .92, 1.0)
         if name == "dark":
             dk = smooth(-.8, 1.6, u)
-            weather(mix(.45, 1.0, dk), t, (mix(-7, 0, smooth(0, 3.5, u)), PY + 3.0), 6.5)
+            weather(mix(.75, 1.0, dk), t, (mix(-7, 0, smooth(0, 3.5, u)), PY + 3.0), 6.5)
             curse.data.energy *= dk
             lampl.data.energy *= smooth(1.2, 1.5, u)
             for who, x, tn in ((ash, -.30, 26), (ana, .30, -30)):
