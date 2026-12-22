@@ -183,16 +183,17 @@ const PUPPET_TIME := 2.0
 ## build 17: his kit in a villain ending. Ash's player attacks (LMB hurl, RMB slam); Ana's player walks him
 ## and uses the rest (R charge, F puppets, B stone skin). Solo, you do it all.
 const VILLAIN_KIT := {
-	"hurl": {"name": "Boulder hurl", "cool": 0.85, "dmg": 38.0, "r": 2.1, "reach": 15.0},
+	"hurl": {"name": "Boulder hurl", "cool": 1.0, "dmg": 32.0, "r": 2.4, "reach": 15.0, "fall": 0.75},
 	"slam": {"name": "Ground slam", "cool": 5.0, "dmg": 45.0, "r": 4.6, "push": 3.5},
-	"charge": {"name": "Stone charge", "cool": 6.0, "dmg": 50.0, "len": 8.0, "time": 0.4},
-	"puppets": {"name": "Puppet call", "cool": 14.0, "n": 3},
+	"charge": {"name": "Stone charge", "cool": 6.0, "dmg": 42.0, "len": 8.0, "time": 0.4},
+	"puppets": {"name": "Puppet call", "cool": 16.0, "n": 2},
 	"skin": {"name": "Stone skin", "cool": 15.0, "time": 4.0},
 }
 const VILLAIN_KEYS := ["hurl", "slam", "charge", "puppets", "skin"]
-const VILLAIN_TAKEN := 0.5        # the heroes the game plays hurt him much less than real players would
-const AI_HERO_COOL := 1.6         # and fire more slowly
-const AI_HEAL := 7.0              # Ana (the game's) heals them both a little every second while he is not on her
+const AI_DODGE := 0.65          # build 18: the share of his boulders the game-played heroes see in time
+const VILLAIN_TAKEN := 0.38       # the heroes the game plays hurt him much less than real players would
+const AI_HERO_COOL := 2.0         # and fire more slowly
+const AI_HEAL := 4.5              # Ana (the game's) heals them both a little every second while he is not on her
 const REVEAL_TIME := 4.0          # after both picks: the answers are shown, the game waits
 ## build 17: after the boss of levels 1-3 each hero's new weapon lies glowing where he fell.
 const LOOT_RANGE := 1.5
@@ -1641,8 +1642,8 @@ func villain_power(kind: String, at := Vector2.ZERO) -> void:
 	match kind:
 		"hurl":
 			var target: Vector2 = e.pos + (at - e.pos).limit_length(kit.reach)
-			lobs.append({"pos": target, "t": 0.85, "r": kit.r, "dmg": kit.dmg})
-			events.append(["laptop", villain.id, target.x, target.y, kit.r, 0.85, "rock"])
+			lobs.append({"pos": target, "t": kit.fall, "r": kit.r, "dmg": kit.dmg, "seen": randf() < AI_DODGE})
+			events.append(["laptop", villain.id, target.x, target.y, kit.r, kit.fall, "rock"])
 		"slam":
 			events.append(["vslam", e.pos.x, e.pos.y, kit.r])
 			for i in 2:
@@ -1704,7 +1705,9 @@ func _villain(dt: float) -> void:
 					_ending("villain_potion")
 		"puppet":
 			for i in 2:
-				if not heroes[i].down and heroes[i].pos.distance_to(e.pos) < k.radius + 1.4:
+				if heroes[i].down:  # build 18 fix: a fallen hero is his already (the goal could never finish)
+					villain.touch[i] = maxf(villain.touch[i], PUPPET_TIME)
+				elif heroes[i].pos.distance_to(e.pos) < k.radius + 1.4:
 					villain.touch[i] += dt
 			if villain.touch[0] >= PUPPET_TIME and villain.touch[1] >= PUPPET_TIME:
 				_ending("villain_puppet")
@@ -1731,10 +1734,12 @@ func _villain_heroes(dt: float) -> void:
 		if villain.goal == "potion":  # stand between him and the potion, side by side
 			var line: Vector2 = (vp - POTION_AT).normalized() if vp.distance_to(POTION_AT) > 0.01 else Vector2(0, -1)
 			goal = POTION_AT + line * 2.6 + line.orthogonal() * (-1.3 + 2.6 * i)
-		elif h.pos.distance_to(vp) < 9.0:  # keep away from his hands
+		elif h.pos.distance_to(vp) < 8.0:  # keep away from his hands
 			goal = h.pos + (away + away.orthogonal() * (0.6 if i == ASH else -0.6)).normalized() * 3.0
-		for l in lobs:  # a boulder coming down on them: step out of its circle, sideways
-			if l.pos.distance_to(h.pos) < l.r + HERO_RADIUS:
+		elif h.pos.distance_to(vp) > 11.0:  # build 18: too far to hit him: come back into range (both keep fighting)
+			goal = vp + away * 9.5
+		for l in lobs:  # a boulder coming down on them: step out of its circle, sideways (they see about half in time)
+			if l.get("seen", true) and l.pos.distance_to(h.pos) < l.r + HERO_RADIUS:
 				var out: Vector2 = (h.pos - l.pos).normalized() if h.pos.distance_to(l.pos) > 0.05 else away.orthogonal()
 				goal = h.pos + out * 3.0
 		var to: Vector2 = goal - h.pos
@@ -1746,7 +1751,7 @@ func _villain_heroes(dt: float) -> void:
 			if id != villain.id and enemies[id].pos.distance_to(h.pos) < near:
 				near = enemies[id].pos.distance_to(h.pos)
 				aim_at = enemies[id].pos
-		if aim_at.distance_to(h.pos) < 13.0 and h.cool <= 0.0:
+		if aim_at.distance_to(h.pos) < 15.0 and h.cool <= 0.0:
 			act(i, VILLAIN_AI_WEAPONS[i] if level >= 3 else ["stones", "cards"][i], aim_at - h.pos)
 			h.cool *= AI_HERO_COOL
 

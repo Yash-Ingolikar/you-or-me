@@ -40,6 +40,10 @@ const PANEL := Color(0.07, 0.08, 0.11, 0.72)
 const TEXT := Color(0.96, 0.95, 0.92)
 const DIM := Color(0.75, 0.76, 0.8)
 const GOLD := Color(1.0, 0.82, 0.42)
+const CREAM := Color(0.99, 0.96, 0.89, 0.97)  # build 18: story-card panels (room, title, pause)
+const INK := Color(0.33, 0.22, 0.14)          # brown text on cream
+const INK_DIM := Color(0.5, 0.4, 0.31)
+const BRASS := Color(0.8, 0.62, 0.32)         # their gold borders
 
 var root: Control
 var cards: Array = []        # per hero: {portrait, bar, ghost, hp_label, name_label, shown, ghost_v, ghost_wait}
@@ -80,6 +84,13 @@ var share_label: Label
 var share_v := 0.5
 var title: Control
 var title_pick := 0
+var hero_pick := 0           # build 18: who this player will be (Ash 0, Ana 1), picked on the title or room screen
+var pick_cards: Array = []
+var bubbles: Array = []
+var loadout_sub: Label
+var host_body: Label
+var room_host_btn: Button
+var room_join_btn: Button
 
 
 func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
@@ -99,7 +110,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	for i in 2:
 		cards.append(_hero_card(i, hero_paths[i]))
 	# stage and wave, top centre
-	var pill := _panel(Color(0.07, 0.08, 0.11, 0.6), 18)
+	var pill := _story_panel(18)  # build 18: the cream story-card look of Yash's reference pictures
 	root.add_child(pill)
 	pill.anchor_left = 0.5
 	pill.anchor_right = 0.5
@@ -108,15 +119,15 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	var pv := VBoxContainer.new()
 	pv.add_theme_constant_override("separation", 0)
 	pill.add_child(pv)
-	stage_label = _label(pv, 12, GOLD)
+	stage_label = _label(pv, 12, Color(0.62, 0.38, 0.12))
 	stage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	wave_label = _label(pv, 17, TEXT)
+	wave_label = _label(pv, 17, INK)
 	wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	share_bar = _bar(colors[0], colors[1])
 	share_bar.custom_minimum_size = Vector2(250, 5)
 	share_bar.value = 0.5
 	pv.add_child(share_bar)
-	share_label = _label(pv, 11, DIM)
+	share_label = _label(pv, 11, INK_DIM)
 	share_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# mini-boss health, under the pill
 	boss_box = VBoxContainer.new()
@@ -194,8 +205,11 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	var spacer := Control.new()
 	spacer.custom_minimum_size = Vector2(96, 0)
 	mrow.add_child(spacer)
+	var tray := _story_panel(18)  # build 18: the slots sit on a cream tray
+	tray.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bottom.add_child(tray)
 	slots_box = HBoxContainer.new()
-	bottom.add_child(slots_box)
+	tray.add_child(slots_box)
 	slots_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	slots_box.add_theme_constant_override("separation", 14)
 	slots_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -241,6 +255,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	fps_label.offset_bottom = -10.0
 	_build_extras()
 	_build_loadout()
+	_build_bubbles()
 	_build_choice()
 	_build_room()
 	_build_pause()
@@ -352,7 +367,9 @@ func _build_extras() -> void:
 
 
 ## A story card in the middle of the screen (it does not stop the game).
-func show_story(head: String, body: String, t := 6.0) -> void:
+func show_story(head: String, body: String, t := 6.0, y := 0.3) -> void:
+	story.anchor_top = y  # build 18: lower down when the boss bar and goal line are showing
+	story.anchor_bottom = y
 	story_title.text = head
 	story_text.text = body
 	story_t = t
@@ -436,6 +453,16 @@ func _box(c: Color, radius: int, border := Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	return b
 
 
+func _story_panel(radius: int) -> PanelContainer:
+	var p := PanelContainer.new()
+	var b := _box(Color(CREAM, 0.9), radius, Color(BRASS, 0.8))
+	b.shadow_color = Color(0, 0, 0, 0.22)
+	b.shadow_size = 6
+	p.add_theme_stylebox_override("panel", b)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
 func _panel(c: Color, radius: int) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", _box(c, radius))
@@ -448,7 +475,7 @@ func _label(parent: Node, size: int, c: Color) -> Label:
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", c)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_constant_override("outline_size", 5 if c.get_luminance() > 0.45 else 0)  # dark ink on cream: no outline
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
@@ -470,7 +497,7 @@ func _bar(fill: Color, bg: Color) -> ProgressBar:
 ## A hero's card: round portrait, name, a health bar with a fading "ghost" of recent damage.
 func _hero_card(i: int, path: String) -> Dictionary:
 	var right := i == 1
-	var card := _panel(PANEL, 16)
+	var card := _story_panel(16)
 	root.add_child(card)
 	card.offset_top = 14.0
 	if right:
@@ -496,13 +523,13 @@ func _hero_card(i: int, path: String) -> Dictionary:
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	var top := HBoxContainer.new()
 	info.add_child(top)
-	var name_l := _label(top, 18, TEXT)
+	var name_l := _label(top, 18, INK)
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var hp_l := _label(top, 14, DIM)
+	var hp_l := _label(top, 14, INK_DIM)
 	var stack := Control.new()
 	stack.custom_minimum_size = Vector2(230, 14)
 	info.add_child(stack)
-	var ghost := _bar(Color(1, 0.92, 0.85, 0.85), Color(0, 0, 0, 0.55))
+	var ghost := _bar(Color(1, 0.95, 0.8, 0.95), Color(0.3, 0.2, 0.12, 0.28))
 	var bar := _bar(colors[i], Color(0, 0, 0, 0))
 	stack.add_child(ghost)
 	stack.add_child(bar)
@@ -566,6 +593,7 @@ func _freeze(vp: SubViewport) -> void:
 func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int, level := 0) -> void:
 	for c in slots_box.get_children():
 		c.queue_free()
+	villain_tiles.clear()
 	meter_row.visible = true
 	for j in weapons.size():
 		var s := _slot(ICONS[weapons[j]], str(j + 1), labels[weapons[j]], j == active, colors[hero])
@@ -601,7 +629,7 @@ func set_slots(weapons: Array, active: int, labels: Dictionary, hero: int, level
 
 func _divider() -> void:
 	var line := ColorRect.new()
-	line.color = Color(1, 1, 1, 0.16)
+	line.color = Color(BRASS, 0.45)
 	line.custom_minimum_size = Vector2(2, 52)
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -643,14 +671,16 @@ func _slot(icon: String, key: String, title: String, on: bool, accent: Color) ->
 	count.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	count.offset_right = 6.0
 	count.offset_bottom = 6.0
-	var l := _label(v, 12, TEXT if on else DIM)
+	var l := _label(v, 12, INK if on else INK_DIM)
 	l.text = title
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return {"root": v, "frame": frame, "img": img, "count": count, "label": l, "accent": accent, "holder": holder}
 
 
 func _slot_box(on: bool, accent: Color) -> StyleBoxFlat:
-	var b := _box(Color(0.07, 0.08, 0.11, 0.86 if on else 0.6), 14, accent if on else Color(1, 1, 1, 0.12))
+	var b := _box(Color(1, 1, 1, 0.95) if on else Color(0.96, 0.92, 0.84, 0.9), 14, accent if on else Color(BRASS, 0.35))
+	if on:
+		b.set_border_width_all(3)
 	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
 		b.set_content_margin(side, 5)
 	if on:
@@ -701,14 +731,14 @@ func _tips(hero: int, level := 0) -> void:
 	var power_rows := [[["R"], "%s: %s" % [Combat.POWERS[pw[0]].name, POWER_TIPS.get(pw[0], "")]],
 		[["F"], "%s: %s" % [Combat.POWERS[pw[1]].name, POWER_TIPS.get(pw[1], "")]]]
 	if hero == 0:
-		rows += [[["1-4", "Wheel"], "Switch weapon (a new one joins in every place)"],
+		rows += [[["1-3", "Wheel"], "Switch weapon (a new one joins in every place)"],
 			[["LMB"], "Keep clicking the stick: swing, backhand, then a wide heavy SMASH"],
 			[["RMB"], "Hold to guard (3 s): half damage, pulls enemies off Ana"]]
 		rows += power_rows
 		rows += [[["B"], "Rage (once per level, when Ana is under 20%): hit harder, run faster"],
 			[[], "Only Ana drinks potions; they heal you both"]]
 	else:
-		rows += [[["1-4", "Wheel"], "Switch weapon (a new one joins in every place)"],
+		rows += [[["1-3", "Wheel"], "Switch weapon (a new one joins in every place)"],
 			[["RMB"], "Hold near Ash to heal him (4 s, then it refills)"],
 			[["Q"], "Drink a healing potion: +%d health for you AND Ash" % int(Combat.POTION_HEAL)],
 			[["E"], "Hold beside Ash to revive him: ONE revive per game"],
@@ -891,13 +921,28 @@ func build_title(furthest: int, level_names: Array) -> void:
 	sub.text = "Ash and Ana, together to the end"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_pick = 0  # a new story always starts in Cubbon Park (dev mode, F3, can jump to any level)
+	var card := PanelContainer.new()  # build 18: pick your hero first, then play solo or together
+	var cb := _box(CREAM, 18, BRASS)
+	for k in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		cb.set_content_margin(k, 18)
+	card.add_theme_stylebox_override("panel", cb)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(card)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 12)
+	card.add_child(cv)
+	var who := _label(cv, 18, INK)
+	who.text = "Who will you be?"
+	who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hero_picker(cv)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
-	box.add_child(row)
-	var go := _big_button(row, "Play solo", func(): start_pressed.emit(0), 220.0)
+	cv.add_child(row)
+	var go := _pill(row, "Play solo", func(): start_pressed.emit(0), 240.0, Color(0.95, 0.76, 0.36))
 	go.add_theme_font_size_override("font_size", 21)
-	_big_button(row, "Play together", func(): room_pressed.emit(), 220.0).add_theme_font_size_override("font_size", 21)
+	_pill(row, "Play together", func(): room_pressed.emit(), 240.0, Color(0.55, 0.8, 0.9)).add_theme_font_size_override("font_size", 21)
+	_refresh_picks()
 	var where := _label(box, 14, TEXT)
 	where.text = "The story begins one morning in Cubbon Park." + ("" if furthest <= 0 else "   (Furthest so far: %s)" % level_names[mini(furthest, level_names.size() - 1)])
 	where.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -973,7 +1018,7 @@ var room: Control
 var room_code: Label
 var room_copy: Button
 var loadout_box: PanelContainer
-var loadout_row: HBoxContainer
+var loadout_row: VBoxContainer
 var loadout_head: Label
 var choice_ui: Control
 var choice_cards: Array = []
@@ -1064,74 +1109,160 @@ func show_pause(on: bool, note := "") -> void:
 
 ## Play together: one of you lights a lantern (hosts, plays Ash), the other follows its light (joins, plays Ana).
 func _build_room() -> void:
+	# Build 18: "Walk together". First pick who you are, then make a room (your partner is the other
+	# hero) or join one. Cream story-card look, after Yash's reference pictures.
 	room = _full()
-	room.add_child(_shade(0.6))
-	var p := _centered(room, Color(0.05, 0.05, 0.1, 0.95), Color(GOLD, 0.7))
+	room.add_child(_shade(0.5))
+	var p := _centered(room, CREAM, BRASS)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 12)
 	p.add_child(v)
-	var t := _label(v, 40, GOLD)
-	t.text = "Find each other"
+	var t := _label(v, 40, INK)
+	t.text = "Walk together"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var s := _label(v, 16, DIM)
-	s.text = "Every story here needs two. One of you lights a lantern, the other follows its light."
+	var s := _label(v, 16, INK_DIM)
+	s.text = "Miles apart, side by side. One of you lights a lantern, the other follows its light."
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var step1 := _label(v, 17, INK)
+	step1.text = "1.  Who will you be?"
+	_hero_picker(v)
+	var step2 := _label(v, 17, INK)
+	step2.text = "2.  Start a room, or join your partner's"
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 18)
+	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
 	for side in 2:
 		var card := PanelContainer.new()
-		var cb := _box(Color(colors[side], 0.14), 14, Color(colors[side], 0.75))
+		var cb := _box(Color(1, 1, 1, 0.55), 14, Color(BRASS, 0.55))
 		for k in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
-			cb.set_content_margin(k, 18)
+			cb.set_content_margin(k, 16)
 		card.add_theme_stylebox_override("panel", cb)
-		card.custom_minimum_size = Vector2(330, 250)
+		card.custom_minimum_size = Vector2(330, 215)
 		row.add_child(card)
 		var cv := VBoxContainer.new()
-		cv.add_theme_constant_override("separation", 10)
+		cv.add_theme_constant_override("separation", 8)
 		card.add_child(cv)
-		var head := HBoxContainer.new()
-		head.add_theme_constant_override("separation", 12)
-		cv.add_child(head)
-		var face := TextureRect.new()
-		face.custom_minimum_size = Vector2(56, 56)
-		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		face.texture = cards[side].portrait.texture
-		face.material = cards[side].mat
-		head.add_child(face)
-		var hv := VBoxContainer.new()
-		head.add_child(hv)
-		var ht := _label(hv, 22, TEXT)
+		var ht := _label(cv, 22, INK)
 		ht.text = "Light a lantern" if side == 0 else "Follow the light"
-		var hs := _label(hv, 14, DIM)
-		hs.text = "You play Ash" if side == 0 else "You play Ana"
-		var body := _label(cv, 14, TEXT)
+		ht.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var body := _label(cv, 14, INK_DIM)
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.custom_minimum_size = Vector2(290, 0)
+		body.custom_minimum_size = Vector2(296, 0)
+		body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		if side == 0:
-			body.text = "Make a room and send its code to Ana. The story starts when she arrives."
-			_big_button(cv, "Light a lantern (Host)", func(): host_pressed.emit(), 290.0)
-			room_code = _label(cv, 40, GOLD)
+			host_body = body
+			room_host_btn = _pill(cv, "Create room", func(): host_pressed.emit(), 296.0, Color(0.95, 0.76, 0.36))
+			room_code = _label(cv, 38, Color(0.62, 0.38, 0.12))
 			room_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			room_code.text = "- - - -"
-			room_copy = _big_button(cv, "Copy code", func(): DisplayServer.clipboard_set(room_code.text); room_copy.text = "Copied", 290.0)
+			room_code.text = "- - - - -"
+			room_copy = _pill(cv, "Copy code", func(): DisplayServer.clipboard_set(room_code.text); room_copy.text = "Copied, send it to your partner", 296.0, Color(1, 1, 1, 0.8))
 			room_copy.disabled = true
 		else:
-			body.text = "Type the code Ash sent you, then follow his lantern."
+			body.text = "Type the code your partner sent you. You will be the hero they did not pick."
 			code_edit = LineEdit.new()
 			code_edit.placeholder_text = "room code"
 			code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 			code_edit.add_theme_font_size_override("font_size", 30)
-			code_edit.custom_minimum_size = Vector2(290, 58)
+			code_edit.add_theme_color_override("font_color", INK)
+			code_edit.add_theme_color_override("font_placeholder_color", Color(INK_DIM, 0.6))
+			code_edit.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.9), 12, Color(BRASS, 0.7)))
+			code_edit.add_theme_stylebox_override("focus", _box(Color(1, 1, 1, 1), 12, Color(0.95, 0.6, 0.2)))
+			code_edit.custom_minimum_size = Vector2(296, 58)
+			code_edit.max_length = 8
 			code_edit.text_submitted.connect(func(c): join_pressed.emit(c); code_edit.release_focus())
 			cv.add_child(code_edit)
-			_big_button(cv, "Follow the light (Join)", func(): join_pressed.emit(code_edit.text); code_edit.release_focus(), 290.0)
-	lobby_status = _label(v, 16, TEXT)
+			room_join_btn = _pill(cv, "Join", func(): join_pressed.emit(code_edit.text); code_edit.release_focus(), 296.0, Color(0.55, 0.8, 0.9))
+	lobby_status = _label(v, 16, INK)
 	lobby_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lobby_status.text = "Playing solo. The game waits while this is open."
-	var close := _big_button(v, "Back (Esc)", func(): room_closed.emit(), 200.0)
+	var close := _pill(v, "Back (Esc)", func(): room_closed.emit(), 200.0, Color(1, 1, 1, 0.7))
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_refresh_picks()
+
+
+## Two portrait cards, Ash and Ana: click one to be that hero (the title screen has one too).
+func _hero_picker(parent: Node) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	parent.add_child(row)
+	for i in 2:
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(250, 78)
+		b.toggle_mode = true
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 10)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 12
+		b.add_child(hb)
+		var face := TextureRect.new()
+		face.custom_minimum_size = Vector2(60, 60)
+		face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		face.texture = cards[i].portrait.texture
+		face.material = cards[i].mat
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(face)
+		var tv := VBoxContainer.new()
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(tv)
+		var n := _label(tv, 22, INK)
+		n.text = "I'll be " + ["Ash", "Ana"][i]
+		var r := _label(tv, 13, INK_DIM)
+		r.text = ["Protector: stick and stones", "Healer: cards and heals"][i]
+		b.pressed.connect(func(): hero_pick = i; _refresh_picks())
+		row.add_child(b)
+		pick_cards.append(b)
+
+
+func _refresh_picks() -> void:
+	for i in pick_cards.size():
+		var b: Button = pick_cards[i]
+		if not is_instance_valid(b):
+			continue
+		var on: bool = (i % 2) == hero_pick
+		b.set_pressed_no_signal(on)
+		var c: Color = colors[i % 2]
+		for st in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var sel: bool = on or st == "hover"
+			var bx := _box(Color(c, 0.3) if on else Color(1, 1, 1, 0.7 if st == "hover" else 0.45), 14,
+				Color(c, 0.95) if sel else Color(BRASS, 0.4))
+			if on:
+				bx.set_border_width_all(3)
+			b.add_theme_stylebox_override(st, bx)
+		b.modulate.a = 1.0 if on else 0.8
+	if host_body != null:
+		host_body.text = "Make a room as %s and send the code to your partner. They will be %s." % [["Ash", "Ana"][hero_pick], ["Ana", "Ash"][hero_pick]]
+		room_host_btn.text = "Create room as %s" % ["Ash", "Ana"][hero_pick]
+
+
+## Build 18: lock the pick once a room is made (or you are together); unlock it for a new try.
+func lock_room(locked: bool) -> void:
+	for b in pick_cards:
+		if is_instance_valid(b):
+			b.disabled = locked
+	if room_join_btn != null:
+		room_join_btn.disabled = locked
+		room_host_btn.disabled = locked
+
+
+## A soft rounded button in the story-card style.
+func _pill(parent: Node, text: String, cb: Callable, w: float, c: Color) -> Button:
+	var b := _big_button(parent, text, cb, w)
+	for st in ["normal", "hover", "pressed", "disabled"]:
+		var k: Color = c.lightened(0.12) if st == "hover" else (c.darkened(0.1) if st == "pressed" else c)
+		if st == "disabled":
+			k = Color(c, 0.35)
+		var bx := _box(k, 22, Color(BRASS, 0.55))
+		b.add_theme_stylebox_override(st, bx)
+	for fc in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(fc, INK)
+	b.add_theme_color_override("font_disabled_color", Color(INK, 0.45))
+	return b
 
 
 func show_room(on: bool) -> void:
@@ -1141,7 +1272,11 @@ func show_room(on: bool) -> void:
 
 
 func set_room_code(code: String) -> void:
-	if code != "" and room_code.text != code:
+	if code == "":  # build 18: a joiner (or a new try) shows no old code
+		room_code.text = "- - - - -"
+		room_copy.disabled = true
+		room_copy.text = "Copy code"
+	elif room_code.text != code:
 		room_code.text = code
 		room_copy.disabled = false
 		room_copy.text = "Copy code"
@@ -1149,65 +1284,157 @@ func set_room_code(code: String) -> void:
 
 ## The campfire's weapon pick: every weapon you own for the next place; click (or 1-5) to take it or leave it.
 func _build_loadout() -> void:
-	loadout_box = _panel(Color(0.05, 0.05, 0.08, 0.82), 16)
+	# Build 18: a slim panel on the right edge, so the campfire stays in full view.
+	loadout_box = PanelContainer.new()
+	var b := _box(Color(CREAM, 0.93), 16, BRASS)
+	for k in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		b.set_content_margin(k, 14)
+	loadout_box.add_theme_stylebox_override("panel", b)
 	root.add_child(loadout_box)
-	loadout_box.anchor_left = 0.5
-	loadout_box.anchor_right = 0.5
-	loadout_box.anchor_top = 0.6
-	loadout_box.anchor_bottom = 0.6
-	loadout_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	loadout_box.anchor_left = 1.0
+	loadout_box.anchor_right = 1.0
+	loadout_box.anchor_top = 0.5
+	loadout_box.anchor_bottom = 0.5
+	loadout_box.offset_right = -22.0
+	loadout_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	loadout_box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	loadout_box.custom_minimum_size = Vector2(270, 0)
 	loadout_box.mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 8)
 	loadout_box.add_child(v)
-	loadout_head = _label(v, 18, GOLD)
+	loadout_head = _label(v, 18, INK)
 	loadout_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	loadout_row = HBoxContainer.new()
-	loadout_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	loadout_row.add_theme_constant_override("separation", 12)
+	loadout_sub = _label(v, 13, INK_DIM)
+	loadout_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loadout_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	loadout_sub.custom_minimum_size = Vector2(240, 0)
+	loadout_row = VBoxContainer.new()
+	loadout_row.add_theme_constant_override("separation", 6)
 	v.add_child(loadout_row)
 	loadout_box.visible = false
 
 
-## weapons: what you own for the next place; on: the ones you take; fresh: the ones the boss just dropped.
-func show_weapon_pick(weapons: Array, on: Array, fresh: Array, labels: Dictionary, hero: int, head: String) -> void:
+## The campfire's weapon pick: every weapon you own for the next place; click (or 1-5) to take it or leave it.
+func show_weapon_pick(weapons: Array, on: Array, fresh: Array, labels: Dictionary, hero: int, head: String, sub := "") -> void:
 	loadout_box.visible = not weapons.is_empty()
 	if weapons.is_empty():
 		return
 	loadout_head.text = head
+	loadout_sub.text = sub
 	for c in loadout_row.get_children():
 		c.queue_free()
 	for j in weapons.size():
 		var w: String = weapons[j]
 		var taken: bool = w in on
+		var accent: Color = Color(0.85, 0.55, 0.1) if w in fresh else colors[hero]
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(118, 128)
-		b.add_theme_stylebox_override("normal", _slot_box(taken, GOLD if w in fresh else colors[hero]))
-		b.add_theme_stylebox_override("hover", _slot_box(true, Color(1, 1, 1)))
-		b.add_theme_stylebox_override("pressed", _slot_box(true, GOLD))
+		b.custom_minimum_size = Vector2(242, 54)
+		for st in ["normal", "hover", "pressed"]:
+			var bx := _box(Color(accent, 0.22) if taken else Color(1, 1, 1, 0.5 if st != "hover" else 0.8), 12,
+				Color(accent, 0.95) if taken or st == "hover" else Color(BRASS, 0.35))
+			if taken:
+				bx.set_border_width_all(2)
+			b.add_theme_stylebox_override(st, bx)
 		b.pressed.connect(func(): loadout_toggled.emit(w))
 		loadout_row.add_child(b)
-		var bv := VBoxContainer.new()
-		bv.set_anchors_preset(Control.PRESET_FULL_RECT)
-		bv.alignment = BoxContainer.ALIGNMENT_CENTER
-		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(bv)
+		var hb := HBoxContainer.new()
+		hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		hb.offset_left = 10
+		hb.add_theme_constant_override("separation", 10)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(hb)
+		var key := _label(hb, 15, INK)
+		key.text = str(j + 1)
+		key.custom_minimum_size = Vector2(14, 0)
+		key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var img := TextureRect.new()
 		img.texture = load(ICONS[w])
-		img.custom_minimum_size = Vector2(58, 58)
+		img.custom_minimum_size = Vector2(40, 40)
+		img.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		img.modulate.a = 1.0 if taken else 0.3
+		img.modulate.a = 1.0 if taken else 0.35
 		img.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		bv.add_child(img)
-		var l := _label(bv, 13, TEXT if taken else DIM)
-		l.text = "%d  %s" % [j + 1, labels[w]]
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var tag := _label(bv, 12, GOLD if w in fresh else DIM)
-		tag.text = ("NEW  ·  " if w in fresh else "") + ("taking" if taken else "left here")
-		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hb.add_child(img)
+		var tv := VBoxContainer.new()
+		tv.alignment = BoxContainer.ALIGNMENT_CENTER
+		tv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(tv)
+		var l := _label(tv, 15, INK if taken else INK_DIM)
+		l.text = labels[w]
+		var tag := _label(tv, 12, Color(0.75, 0.42, 0.05) if w in fresh else INK_DIM)
+		tag.text = ("NEW  ·  " if w in fresh else "") + ("coming along" if taken else "stays by the fire")
+
+
+## Build 18: the campfire talk as speech bubbles over the two heroes (one line at a time).
+func _build_bubbles() -> void:
+	for i in 2:
+		var p := PanelContainer.new()
+		var bx := _box(Color(CREAM, 0.96), 16, Color(colors[i], 0.9))
+		bx.set_border_width_all(2)
+		for k in [SIDE_LEFT, SIDE_RIGHT]:
+			bx.set_content_margin(k, 14)
+		for k in [SIDE_TOP, SIDE_BOTTOM]:
+			bx.set_content_margin(k, 9)
+		bx.shadow_color = Color(0, 0, 0, 0.35)
+		bx.shadow_size = 8
+		p.add_theme_stylebox_override("panel", bx)
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.visible = false
+		root.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 1)
+		p.add_child(v)
+		var who := _label(v, 13, colors[i].darkened(0.25))
+		who.text = ["Ash", "Ana"][i]
+		var l := _label(v, 18, INK)
+		var tail := ColorRect.new()  # a little diamond under the bubble, pointing at the speaker
+		tail.color = Color(CREAM, 0.96)
+		tail.size = Vector2(16, 16)
+		tail.rotation = PI / 4.0
+		tail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(tail)
+		tail.visible = false
+		bubbles.append({"panel": p, "label": l, "tail": tail})
+
+
+func speech(i: int, text: String, at: Vector2, a: float) -> void:
+	var bb: Dictionary = bubbles[i]
+	var p: PanelContainer = bb.panel
+	var wrapped := _wrap(text, 34)
+	if bb.label.text != wrapped:
+		bb.label.text = wrapped
+		p.reset_size()
+	p.visible = a > 0.01
+	bb.tail.visible = p.visible
+	p.modulate.a = a
+	bb.tail.modulate.a = a
+	var sz := p.get_combined_minimum_size()
+	var vp := root.get_viewport().get_visible_rect().size
+	var x := clampf(at.x - sz.x * 0.5, 12.0, vp.x - sz.x - 12.0)
+	var y := clampf(at.y - sz.y - 22.0, 90.0, vp.y - sz.y - 120.0)
+	p.position = Vector2(x, y)
+	bb.tail.position = Vector2(clampf(at.x, x + 18.0, x + sz.x - 18.0), y + sz.y - 12.0)
+
+
+static func _wrap(text: String, width: int) -> String:
+	var out := ""
+	var line := ""
+	for w in text.split(" "):
+		if line.length() + w.length() + 1 > width and line != "":
+			out += line + "\n"
+			line = w
+		else:
+			line = w if line == "" else line + " " + w
+	return out + line
+
+
+func hide_speech() -> void:
+	for bb in bubbles:
+		bb.panel.visible = false
+		bb.tail.visible = false
 
 
 ## The final choice: the world holds its breath. Black bars, the question, four cards with your faces,
@@ -1429,14 +1656,20 @@ func set_villain_slots(role: String) -> void:
 		slots_box.add_child(t.root)
 		villain_tiles.append(t)
 	if role != "both":
-		var other := _label(slots_box, 13, DIM)
+		var other := _label(slots_box, 13, INK_DIM)
 		other.text = "Your partner: %s" % ("walks him (WASD) and his R F B moves" if role == "attack" else "his attacks (mouse)")
 		other.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meter_row.visible = false  # he has no power meter
 
 
+func clear_villain_slots() -> void:
+	villain_tiles.clear()
+
+
 func update_villain(cds: PackedFloat32Array) -> void:
 	for t in villain_tiles:
+		if not is_instance_valid(t.frame):
+			continue
 		var f: float = cds[Combat.VILLAIN_KEYS.find(t.key)]
 		var ready := f <= 0.0
 		if ready != t.ready:

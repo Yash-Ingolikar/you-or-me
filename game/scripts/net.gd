@@ -19,6 +19,7 @@ var ws := WebSocketPeer.new()
 var rtc: WebRTCMultiplayerPeer
 var conn: WebRTCPeerConnection
 var _ws_was_open := false
+var _trying := false  # a host/join is under way (so a never-opened socket is a real failure)
 
 
 func _ready() -> void:
@@ -33,19 +34,44 @@ func _ready() -> void:
 
 
 func host() -> void:
+	if online:
+		_say("You are already playing together")
+		return
+	_reset()
 	is_host = true
+	code = ""
 	_open(server + "/host")
 
 
 func join(room: String) -> void:
+	if online:
+		_say("You are already playing together")
+		return
+	var c := room.strip_edges().to_upper().replace(" ", "").replace("-", "")
+	if c.length() < 4:  # build 18: an empty box used to try "/join/" and say the lobby could not be reached
+		_say("Type the room code your partner sent you first")
+		return
+	_reset()
 	is_host = false
-	code = room.strip_edges().to_upper()
+	code = c
 	_open(server + "/join/" + code)
+
+
+## Build 18: a fresh try forgets the last one (an old room, half-made connection), so the roles never mix.
+func _reset() -> void:
+	if ws.get_ready_state() != WebSocketPeer.STATE_CLOSED:
+		ws.close()
+	if conn != null:
+		conn.close()
+	conn = null
+	rtc = null
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 
 func _open(url: String) -> void:
 	ws = WebSocketPeer.new()
 	_ws_was_open = false
+	_trying = true
 	var err := ws.connect_to_url(url)
 	_say("Connecting to the lobby..." if err == OK else "Cannot reach the lobby (error %d)" % err)
 
@@ -60,9 +86,9 @@ func _process(_delta: float) -> void:
 				if msg is Dictionary:
 					_on_signal(msg)
 		WebSocketPeer.STATE_CLOSED:
-			if not _ws_was_open and ws.get_close_code() != -1 and not online:
-				_say("Cannot reach the lobby")
-				_ws_was_open = true
+			if _trying and not _ws_was_open and not online:
+				_say("Cannot reach the lobby. Check the internet, then try again")
+			_trying = false
 
 
 func _on_signal(msg: Dictionary) -> void:

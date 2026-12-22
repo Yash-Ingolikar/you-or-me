@@ -896,10 +896,12 @@ func _init() -> void:
 	c.villain_power("slam")
 	check(c.heroes[0].hp < k17_ash_hp and c.heroes[0].pos.distance_to(vg.pos) > k17_ash_at.distance_to(vg.pos), "the slam hurts and throws back")
 	c.villain_power("puppets")
-	check(c.enemies.size() == 4, "puppet call: three puppets join him")
+	check(c.enemies.size() == 1 + int(Combat.VILLAIN_KIT.puppets.n), "puppet call: his puppets join him")
 	check(c.villain.cd.slam > 0.0, "a move waits for its cooldown")
 	# a simple player as him: walk at the nearest hero, slam, charge, hurl; he should win in under 90 s
 	var k17_won := -1.0
+	for h in c.heroes:  # build 18: a fair start, both heroes at full health
+		h.hp = h.max
 	for n in 1800:
 		if c.state != "villain":
 			k17_won = n * 0.05
@@ -917,7 +919,7 @@ func _init() -> void:
 			c.villain_power("skin")
 		c.step(0.05)
 	print("  as him, both heroes down after %.1f s, his health %.0f%%" % [k17_won, vg.hp / Combat.VILLAIN_HP * 100.0])
-	check(c.ending == "villain_kill" and k17_won > 15.0, "playing him is winnable, and not instant")
+	check(c.ending == "villain_kill" and k17_won > 6.0 and k17_won < 40.0, "playing him is winnable (easier since build 18), and not instant")
 	# the boss's weapon drops: walk over yours k17_to pick it up, then the campfire
 	c = fresh()
 	c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)

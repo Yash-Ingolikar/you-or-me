@@ -83,10 +83,10 @@ const POWER_CLIPS := {"slam": "Sword_Attack", "volley": "OverhandThrow", "vines"
 	"firewave": "Sword_Attack", "avalanche": "OverhandThrow", "icewall": "Spell_Simple_Shoot", "star": "Spell_Simple_Shoot",
 	"barrage": "Pistol_Shoot", "boulder": "OverhandThrow", "slowtime": "Spell_Simple_Shoot", "spirit": "Spell_Simple_Shoot"}  # the zombie kit clips come in without looping
 ## Each place adds one weapon per hero (the old ones are kept): the park's sticks, stones and cards; the lab's laser and
-## shock (Mumbai); the curse's fire and ice (Manali); the stolen rocket launcher and light gun (Hampi). 4 slots: from
-## Hampi on Ash has 5, and leaves one behind at the Manali campfire.
+## shock (Mumbai); the curse's fire and ice (Manali); the stolen rocket launcher and light gun (Hampi). 3 slots (build 18): from
+## Manali on Ash has 4 (Hampi 5) and leaves the oldest by the fire unless he picks others.
 const ALL_WEAPONS := [["stick", "stones", "laser", "fire", "rocket"], ["cards", "shock", "ice", "gun"]]
-const SLOTS := 4
+const SLOTS := 3   # build 18: three weapon slots (Yash)
 const WEAPON_NAMES := {"stick": "Stick", "stones": "Stones", "cards": "Playing cards", "laser": "Laser pistol", "shock": "Shock chain",
 	"fire": "Curse fire", "ice": "Ice shards", "rocket": "Rocket launcher", "gun": "Light gun"}
 const WEAPON_CLIPS := {"stick": "Sword_Attack", "stones": "OverhandThrow", "cards": "Spell_Simple_Shoot",
@@ -99,11 +99,16 @@ const CLIP_SPEED := {"Sword_Attack": 2.2, "OverhandThrow": 2.4, "Spell_Simple_Sh
 	"HitReact_Left": 1.4, "Death": 0.8}
 const HERO_SPEED := 4.5
 const LEASH := 15.0
+const CAM_MAX_ZOOM := 1.8      # build 18: the camera may pull back this far to keep you both in view
+const CAM_LEAD_RUN := 2.4      # metres the view leans ahead of where you run
+const CAM_LEAD_HIT := 1.8      # ... and toward where you hit
+const INTRO_SHOT := 6.0        # build 18: seconds of the wide opening view at a level's start
 const SIM_DT := 1.0 / 30.0
 const CAM_DIST := 14.16        # the shared high camera: 48 degrees down by default
 const NAMES := ["Ash", "Ana"]
 const CAMP_AT := Vector3(700, 0, 0)            # far from the park: the camera's far plane hides one from the other
 const CAMP_SEATS := [Vector3(-0.3, 0, 2.3), Vector3(0.3, 0, 2.3)]
+const CAMP_ORBIT_SPEED := 0.075  # build 18: radians a second the campfire camera circles while you pack
 ## The Cubbon constellation: a leaf on its stem (9 stars = 9 lanterns), and its lines.
 const LEAF := [Vector2(0, 0), Vector2(0, 1.5), Vector2(-1.8, 3.0), Vector2(-2.0, 5.0), Vector2(-1.1, 6.8),
 	Vector2(0, 8.0), Vector2(1.1, 6.8), Vector2(2.0, 5.0), Vector2(1.8, 3.0)]
@@ -199,7 +204,7 @@ var shot_aim := Vector2.ZERO  # --shot-aim: hold the aim still, for a picture
 var cool := 0.0
 var sfx: Sfx
 var gore := true               # G: blood for turned humans, or curse dust for everyone
-var benched: Array = []        # build 17: weapons you left at a campfire (4 slots; from Hampi Ash owns 5)
+var benched: Array = []        # build 17: weapons you left at a campfire (3 slots since build 18; from Hampi Ash owns 5)
 var pick_sig := ""             # the campfire weapon pick on screen (rebuilt only when it changes)
 var paused := false            # Esc: the game stops (both PCs when you play together)
 static var to_title := false   # Main menu: the scene reloads and shows the title again
@@ -209,6 +214,13 @@ var beat_t := 0.0
 var choice_light: OmniLight3D
 var lineup_cam := Vector3.ZERO  # --outfits: the camera stays on the line-up
 var worn := -1                 # which place's outfits the heroes have on
+var camp_talk: Array = []      # build 18: campfire lines still to say (speech bubbles)
+var camp_talk_t := 0.0
+var camp_orbit := 0.0
+var camp_sky := 0.0
+var host_hero := Combat.ASH   # build 18: the hero the host plays (its partner plays the other)
+var vaim_at := Vector2.ZERO
+var vmove_dir := Vector2.ZERO  # build 18: where the walker last pushed him (his charge lane points there)
 var vrole := ""                # a villain ending: which of his moves this PC has (attack / move / both)
 var weather: GPUParticles3D    # Manali snow, Hampi's storm rain
 var weather_kind := ""
@@ -272,6 +284,12 @@ var camp_star_mat: StandardMaterial3D
 var cam_yaw := 0.0            # the player can turn the camera (middle mouse drag, Z / X)
 var cam_pitch := deg_to_rad(48.0)
 var cam_drag := false
+var cam_focus := Vector3.ZERO   # build 18: the smoothed point the camera looks at
+var cam_lead := Vector2.ZERO
+var cam_last := Vector3.ZERO
+var cam_d := CAM_DIST
+var intro_t := 0.0
+var petals: CPUParticles3D = null
 var hold_on := false
 var curse := -1.0
 var auto_replay_t := 0.0
@@ -327,7 +345,7 @@ func _ready() -> void:
 	net = Net.new()
 	net.name = "Net"
 	add_child(net)
-	hud.host_pressed.connect(func(): net.host())
+	hud.host_pressed.connect(func(): host_hero = hud.hero_pick; net.host(); hud.lock_room(true))
 	hud.join_pressed.connect(func(c): net.join(c))
 	hud.dev_pressed.connect(func(c): _send_act("dev_" + c))
 	hud.choose_pressed.connect(_choose)
@@ -337,7 +355,7 @@ func _ready() -> void:
 	hud.room_pressed.connect(func(): hud.show_room(true); hud.show_pause(false, ""))
 	hud.room_closed.connect(func(): hud.show_room(false); if paused: hud.show_pause(true, _pause_note()))
 	hud.loadout_toggled.connect(_toggle_weapon)
-	net.status_changed.connect(func(t): hud.lobby_status.text = t; hud.set_room_code(net.code if net.is_host else ""); _auto_code())
+	net.status_changed.connect(_on_status)
 	_update_slots()
 	net.partner_connected.connect(_on_partner)
 	music = Music.new()
@@ -353,10 +371,14 @@ func _ready() -> void:
 	if title_on:
 		hud.build_title(saved.furthest, Combat.LEVELS.map(func(lv): return lv.name))
 		hud.start_pressed.connect(_start_from_title)
-	net.partner_left.connect(func(): _say("Your partner left", 3.0))
+	net.partner_left.connect(func(): _say("Your partner left", 3.0); hud.lock_room(false))
 	set_quality("low")
+	if "--as-ana" in OS.get_cmdline_user_args():  # test hook (build 18): host or play solo as Ana
+		hud.hero_pick = 1
+		host_hero = Combat.ANA
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--auto-host":
+			host_hero = hud.hero_pick
 			net.host()
 		elif arg.begins_with("--auto-join-file="):
 			_auto_join(arg.trim_prefix("--auto-join-file="))
@@ -399,6 +421,7 @@ func _ready() -> void:
 func _start_from_title(l: int) -> void:
 	if is_client():
 		return
+	host_hero = hud.hero_pick  # build 18: solo as Ash or Ana (the game plays the other)
 	_leave_title()
 	if l != arena_level:
 		_go_level(l)
@@ -417,6 +440,14 @@ func _leave_title() -> void:
 
 # ---------------------------------------------------------------- who is who
 
+func _on_status(t: String) -> void:
+	hud.lobby_status.text = t
+	hud.set_room_code(net.code if net.is_host else "")
+	_auto_code()
+	if not net.online and not t.begins_with("Room code") and not t.begins_with("Connecting") and not t.contains("connecting"):
+		hud.lock_room(false)  # build 18: a failed try lets you pick again
+
+
 func is_client() -> bool:
 	return net != null and net.rtc != null and not net.is_host
 
@@ -424,7 +455,16 @@ func is_client() -> bool:
 func me() -> int:
 	if view_as >= 0:  # test pictures only
 		return view_as
-	return Combat.ANA if is_client() else Combat.ASH
+	return (1 - host_hero) if is_client() else host_hero  # build 18: the host may be Ash or Ana
+
+
+## Build 18: the host tells the partner who it plays; the partner is the other one.
+@rpc("authority", "reliable")
+func _roles(h: int) -> void:
+	if is_client() and h != host_hero:
+		host_hero = h
+		_update_slots()
+		_say("You are %s" % NAMES[me()], 3.0)
 
 
 func other() -> int:
@@ -437,7 +477,9 @@ func _on_partner() -> void:
 	var pick: int = hud.title_pick
 	var from_title := title_on
 	_leave_title()
+	hud.lock_room(true)
 	if not is_client():
+		_roles.rpc(host_hero)
 		if from_title and pick != arena_level:  # the host's title pick decides where you start together
 			_go_level(pick)
 		combat.reset()  # start the stage together
@@ -467,7 +509,7 @@ func _hero_state(pos: Vector3, rot: float, anim: Array) -> void:
 func _act(kind: String, dx: float, dz: float) -> void:
 	if is_client():
 		return
-	_apply_act(Combat.ANA, kind, Vector2(dx, dz))
+	_apply_act(other(), kind, Vector2(dx, dz))
 
 
 @rpc("authority", "unreliable_ordered")
@@ -589,6 +631,7 @@ func _process(delta: float) -> void:
 		for ev in evs:
 			_fx(ev)
 		snap = combat.snapshot()
+		snap.append(host_hero)  # [43] build 18: who the host plays
 		snap_timer += delta
 		if net.online:
 			if not evs.is_empty():
@@ -597,12 +640,15 @@ func _process(delta: float) -> void:
 				snap_timer = 0.0
 				_snap.rpc(snap)
 	_draw_stage(delta)
+	_petals_frame()
 	_draw_aim()
 	_draw_fx(delta)
 	_draw_story(delta)
 	_send_state(delta)
 	if not camp_on and snap.size() > 28 and snap[0] == "campfire":
 		_enter_camp()  # joined during the campfire
+	if is_client() and snap.size() > 43 and int(snap[43]) != host_hero:  # in case the roles message was missed
+		_roles(int(snap[43]))
 	if is_client() and snap.size() > 31 and int(snap[31]) != arena_level:
 		_ensure_arena(int(snap[31]))
 	if camp_on:
@@ -1287,7 +1333,7 @@ func _fx(ev: Array) -> void:
 				how = ("You are his hands: aim with the mouse, left click hurls a boulder, right click slams. Ana's player walks him." if me() == Combat.ASH
 					else "You are his legs: WASD walks him. R stone charge, F puppet call, B stone skin. Ash's player throws.")
 			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
-				hud.show_story("Now you are him", "%s.\n%s" % [GOAL_TEXT.get(g, ""), how], 8.0))
+				hud.show_story("Now you are him", "%s.\n%s" % [GOAL_TEXT.get(g, ""), how], 8.0, 0.62))
 		"loot":
 			hud.show_story("Something glows where he fell", "New weapons for the road ahead. Walk over yours to pick it up.", 6.0)
 		"looted":
@@ -1584,7 +1630,9 @@ func _fx(ev: Array) -> void:
 			if not anims[hi].busy(ATTACK_CLIPS):
 				anims[hi].act("Hit_Chest")
 		"down":
-			if ev[1] == Combat.ASH and snap.size() > 27 and int(snap[27]) > 0:
+			if snap.size() and snap[0] == "villain":  # build 18: as him, a fallen hero is good news, not a revive hint
+				_say("%s is down" % NAMES[int(ev[1])], 2.0)
+			elif ev[1] == Combat.ASH and snap.size() > 27 and int(snap[27]) > 0:
 				_say("Ash is down!  Ana: hold E beside him (the one revive of this game)", 3.5)
 			elif ev[1] == Combat.ANA:
 				_say("Ana is down!", 3.0)
@@ -1597,8 +1645,9 @@ func _fx(ev: Array) -> void:
 			_enter_camp()
 			saved = Save.reach(arena_level + 1)  # this level is cleared: the next one opens on the title screen
 			_say("Campfire.  You are both healed", 3.0)
-			if arena_level < CAMP_TALK.size():
-				hud.show_story("By the campfire", "\n".join(CAMP_TALK[arena_level]), 14.0)
+			if arena_level < CAMP_TALK.size():  # build 18: the talk plays as speech bubbles over the two of them
+				camp_talk = CAMP_TALK[arena_level].duplicate()
+				camp_talk_t = -1.6
 		"dev":
 			_say("DEV: " + String(ev[1]), 2.0)
 		"level":
@@ -1737,7 +1786,7 @@ func _build_aim() -> void:
 	var stick_reach: float = Combat.WEAPONS.stick.reach + 0.35
 	aim.cone = _marker(Color(1, 1, 1, 0.35), Combat.WEAPONS.stick.arc, 0.0)
 	aim.cone.scale = Vector3(stick_reach, 1, stick_reach)
-	aim.ring = _marker(Color(1, 1, 1, 0.85), -1.0, 0.14)
+	aim.ring = _marker(Color(1.0, 0.86, 0.45, 0.9), -1.0, 0.14)
 	var splash: float = Combat.WEAPONS.stones.splash
 	aim.ring.scale = Vector3(splash, 1, splash)
 	fx_mat = ShaderMaterial.new()
@@ -1807,10 +1856,15 @@ func _build_aim() -> void:
 	aim.shock = _marker(Color(0.45, 0.9, 1.0, 0.16), 0.7, 0.0)  # the shock's reach when nothing is in it
 	aim.shock.scale = Vector3(Combat.WEAPONS.shock.range, 1, Combat.WEAPONS.shock.range)
 	aim.fire = _marker(Color(1.0, 0.5, 0.15, 0.3), Combat.WEAPONS.fire.arc, 0.0)  # the flame's reach
+	aim.fire.set_instance_shader_parameter("outline", 0.035)  # build 18: a dark edge, so it shows on snow
 	aim.fire.scale = Vector3(Combat.WEAPONS.fire.reach, 1, Combat.WEAPONS.fire.reach)
 	aim.blast = _marker(Color(1.0, 0.6, 0.2, 0.75), -1.0, 0.1)  # where the rocket bursts, and how wide
 	aim.blast.scale = Vector3(Combat.WEAPONS.rocket.explode, 1, Combat.WEAPONS.rocket.explode)
-	for k in ["cone", "ring", "heal", "revive", "line", "pull", "shock", "fire", "blast"]:
+	aim.vhurl = _marker(Color(0.62, 1.0, 0.45, 0.9), -1.0, 0.12)  # build 18: where his boulder lands
+	aim.vhurl.scale = Vector3(Combat.VILLAIN_KIT.hurl.r, 1, Combat.VILLAIN_KIT.hurl.r)
+	aim.vslam = _marker(Color(0.75, 0.45, 1.0, 0.55), -1.0, 0.05)  # how far his slam reaches
+	aim.vslam.scale = Vector3(Combat.VILLAIN_KIT.slam.r, 1, Combat.VILLAIN_KIT.slam.r)
+	for k in ["cone", "ring", "heal", "revive", "line", "pull", "shock", "fire", "blast", "vhurl", "vslam"]:
 		add_child(aim[k])
 		aim[k].visible = false
 	for k in 4:
@@ -1825,6 +1879,11 @@ func _draw_aim() -> void:
 	if camp_on:
 		for k in aim:
 			aim[k].visible = false
+		return
+	aim.vhurl.visible = false
+	aim.vslam.visible = false
+	if snap.size() > 40 and snap[0] == "villain":
+		_draw_aim_villain()
 		return
 	var i := me()
 	var h: Node3D = heroes[i]
@@ -1854,7 +1913,7 @@ func _draw_aim() -> void:
 		var pts := PackedVector3Array()
 		for k in 25:
 			pts.append(_arc_point(h.position, to3, k / 24.0))
-		_ribbon(im, pts, dir, 0.05, 0.85)
+		_ribbon(im, pts, dir, 0.055, 0.9, Color(1.0, 0.86, 0.45))  # build 18: a golden arc, like the reference pictures
 	elif w == "cards" and alive:
 		var pts := PackedVector3Array()
 		for k in 2:
@@ -1941,6 +2000,92 @@ func _draw_aim() -> void:
 		aim.revive.set_instance_shader_parameter("fill", maxf(0.02, float(snap[7])))
 
 
+## Build 18: pink trumpet-tree petals drifting down over Cubbon Park, around wherever the camera looks.
+func _petals_frame() -> void:
+	var want := arena_level == 0 and not camp_on and quality != "potato"
+	if petals == null:
+		if not want:
+			return
+		petals = CPUParticles3D.new()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = _soft_dot()
+		var q := QuadMesh.new()
+		q.size = Vector2(0.16, 0.11)
+		q.material = m
+		petals.mesh = q
+		petals.amount = 70
+		petals.lifetime = 9.0
+		petals.preprocess = 9.0
+		petals.local_coords = false
+		petals.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		petals.emission_box_extents = Vector3(16, 0.5, 13)
+		petals.direction = Vector3(0.4, -1, 0.2)
+		petals.spread = 25.0
+		petals.initial_velocity_min = 0.4
+		petals.initial_velocity_max = 0.9
+		petals.gravity = Vector3(0.25, -0.35, 0.1)
+		petals.angular_velocity_min = -120.0
+		petals.angular_velocity_max = 120.0
+		petals.color = Color(1.0, 0.62, 0.82, 0.95)
+		petals.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(petals)
+	petals.emitting = want
+	petals.visible = want
+	if want:
+		petals.global_position = cam_focus + Vector3(0, 7.0, 0)
+
+
+## Build 18: Kylian's aim. The thrower sees where the boulder lands (and his slam's reach); the walker
+## sees the lane his charge will run down. Bright when the move is ready, faint while it recharges.
+func _draw_aim_villain() -> void:
+	for k in ["cone", "ring", "heal", "revive", "pull", "shock", "fire", "blast"]:
+		aim[k].visible = false
+	for t in aim_targets:
+		t.visible = false
+	var im: ImmediateMesh = aim.line.mesh
+	im.clear_surfaces()
+	var vv := _villain_view()
+	var vs: Array = snap[37]
+	if vv.is_empty() or vs.size() < 5 or (snap.size() > 42 and bool(snap[42])):
+		aim.line.visible = false
+		return
+	var cds: PackedFloat32Array = vs[4]
+	var vp: Vector2 = vv.pos
+	var v3: Vector3 = vv.node.position
+	aim.line.visible = true
+	if vrole != "move":
+		var kit: Dictionary = Combat.VILLAIN_KIT.hurl
+		var at := vaim_at
+		var land: Vector2 = vp + (at - vp).limit_length(kit.reach)
+		var ready := cds[0] <= 0.0
+		aim.vhurl.visible = true
+		aim.vhurl.position = Vector3(land.x, 0.07, land.y)
+		aim.vhurl.set_instance_shader_parameter("color", Color(0.62, 1.0, 0.45, 0.95) if ready else Color(0.62, 1.0, 0.45, 0.35))
+		var to3 := Vector3(land.x, 0, land.y)
+		var pts := PackedVector3Array()
+		for k in 25:
+			pts.append(_arc_point(v3 + Vector3(0, 1.5, 0), to3, k / 24.0))
+		_ribbon(im, pts, (land - vp).normalized() if land.distance_to(vp) > 0.1 else Vector2.UP, 0.07, 0.9 if ready else 0.35,
+			Color(0.62, 1.0, 0.45))
+		aim.vslam.visible = true
+		aim.vslam.position = v3 + Vector3(0, 0.06, 0)
+		aim.vslam.set_instance_shader_parameter("color", Color(0.75, 0.45, 1.0, 0.7) if cds[1] <= 0.0 else Color(0.75, 0.45, 1.0, 0.18))
+	if vrole != "attack":
+		var kit: Dictionary = Combat.VILLAIN_KIT.charge
+		var mv: Vector2 = vmove_dir if vmove_dir.length() > 0.1 else Vector2(sin(vv.node.rotation.y), cos(vv.node.rotation.y))
+		mv = mv.normalized()
+		var reach: float = kit.len
+		var ready := cds[2] <= 0.0
+		var a := Vector3(vp.x + mv.x * 0.8, 0.08, vp.y + mv.y * 0.8)
+		var b := Vector3(vp.x + mv.x * reach, 0.08, vp.y + mv.y * reach)
+		_ribbon(im, PackedVector3Array([a, b]), mv, 0.75, 0.55 if ready else 0.16, Color(0.75, 0.45, 1.0))
+		_ribbon(im, PackedVector3Array([b - Vector3(mv.x, 0, mv.y) * 0.25, b]), mv, 0.9, 0.9 if ready else 0.25, Color(1.0, 0.85, 1.0))
+
+
 ## Manali and Hampi weapons (build 17): the flame's cone, the ice fan, the rocket's burst, the gun's spray.
 func _draw_aim_hampi(w: String, hp: Vector2, dir: Vector2, im: ImmediateMesh, h: Node3D) -> void:
 	var wd: Dictionary = Combat.WEAPONS[w]
@@ -1955,7 +2100,8 @@ func _draw_aim_hampi(w: String, hp: Vector2, dir: Vector2, im: ImmediateMesh, h:
 				if n < aim_targets.size() and to.length() < wd.reach + Combat.KINDS[v.kind].radius and (to.length() < 0.6 or to.normalized().dot(dir) > wd.arc):
 					_target_ring(n, v.pos, Combat.KINDS[v.kind].radius, Color(1.0, 0.55, 0.15, 0.9))
 					n += 1
-			aim.fire.set_instance_shader_parameter("color", Color(1.0, 0.45, 0.1, 0.55) if n > 0 else Color(1.0, 0.7, 0.4, 0.25))
+			aim.fire.set_instance_shader_parameter("color", Color(0.95, 0.3, 0.02, 0.6) if n > 0 else Color(0.95, 0.42, 0.08, 0.42))
+			aim.fire.set_instance_shader_parameter("outline_color", Color(0.45, 0.05, 0.0, 0.95) if n > 0 else Color(0.3, 0.06, 0.02, 0.85))
 		"ice":  # three shards fan out; each line ends on the first enemy it meets
 			var n := 0
 			for k in int(wd.fan):
@@ -2317,20 +2463,71 @@ func _puff(pos: Vector3, color: Color, amount: int, life: float) -> void:
 # ---------------------------------------------------------------- camera and input
 
 func _camera(delta: float) -> void:
-	var a: Vector3 = heroes[0].position
-	var b: Vector3 = heroes[1].position
-	var target := (a + b) * 0.5
+	# Build 18: the camera follows YOUR hero's run and hits (it leans ahead of you), and pulls back just
+	# enough to keep both heroes on screen. If you are too far apart even for that, it stays on you.
+	var mine: Vector3 = heroes[me()].position
+	var pts: Array[Vector3] = [heroes[0].position, heroes[1].position]
+	var center: Vector3 = (pts[0] + pts[1]) * 0.5
 	var vv := _villain_view()
-	if not vv.is_empty():  # a villain ending: the camera is on him (and keeps the heroes in view)
-		a = vv.node.position
-		target = a.lerp(Combat.POTION_AT.x * Vector3.RIGHT + Combat.POTION_AT.y * Vector3.BACK, 0.25)
-	var zoom := clampf(1.0 + (a.distance_to(b) - 6.0) / 20.0, 1.0, 1.45) * (1.0 - 0.14 * ease(punch, 0.6))
-	var off := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch)) * CAM_DIST * zoom
-	var want := target + off
-	cam.position = cam.position.lerp(want, minf(1.0, 6.0 * delta)) if cam.position != Vector3.ZERO else want
+	if not vv.is_empty():  # a villain ending: the camera is on him and keeps the heroes in view
+		mine = vv.node.position
+		center = mine.lerp(Vector3(Combat.POTION_AT.x, 0, Combat.POTION_AT.y), 0.2)
+		pts.append(mine)
+	var dt := maxf(delta, 0.0001)
+	var vel := Vector2.ZERO if cam_last == Vector3.ZERO else _flat(mine - cam_last) / dt
+	cam_last = mine
+	if vel.length() > 12.0:  # a teleport (stage start, campfire), not a run
+		vel = Vector2.ZERO
+	var want_lead := vel.limit_length(HERO_SPEED) / HERO_SPEED * CAM_LEAD_RUN
+	if face_t[me()] > 0.0 and aim_vec.length() > 0.1 and vv.is_empty():
+		want_lead += aim_vec.normalized() * CAM_LEAD_HIT
+	cam_lead = cam_lead.lerp(want_lead, 1.0 - exp(-2.2 * dt))
+	var pitch := cam_pitch
+	var wide := 1.0
+	if title_on:  # the title: a low, wide view of the place
+		pitch = deg_to_rad(22.0)
+		wide = 1.9
+		center = Vector3(0, 0, 6.0)
+	elif intro_t > 0.0:
+		intro_t = maxf(0.0, intro_t - delta)
+		var k := smoothstep(0.0, 3.0, intro_t)
+		pitch = lerpf(cam_pitch, deg_to_rad(22.0), k)
+		wide = lerpf(1.0, 1.9, k)
+	var off_dir := Vector3(sin(cam_yaw) * cos(pitch), sin(pitch), cos(cam_yaw) * cos(pitch))
+	var focus: Vector3 = center + Vector3(cam_lead.x, 0, cam_lead.y)
+	var max_d := CAM_DIST * CAM_MAX_ZOOM * wide
+	var need := _cam_need(focus, off_dir, pts)
+	if need > max_d:  # too far apart to show both: keep your own hero in the middle of the view
+		focus = mine.lerp(focus, clampf(max_d / need, 0.0, 1.0) * 0.6) + Vector3(cam_lead.x, 0, cam_lead.y) * 0.5
+		need = max_d
+	var d := clampf(need, CAM_DIST * wide, max_d) * (1.0 - 0.14 * ease(punch, 0.6))
+	if cam_focus == Vector3.ZERO or cam.position == Vector3.ZERO:
+		cam_focus = focus
+		cam_d = d
+	cam_focus = cam_focus.lerp(focus, 1.0 - exp(-5.0 * dt))
+	cam_d = lerpf(cam_d, d, 1.0 - exp(-(3.5 if d > cam_d else 1.4) * dt))  # out quickly, back in gently
 	shake = maxf(0.0, shake - delta)
 	var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * shake * 0.6
-	cam.look_at(cam.position - off + Vector3(0, 1.0, 0) + jitter, Vector3.UP)
+	cam.position = cam_focus + off_dir * cam_d
+	cam.look_at(cam_focus + Vector3(0, 1.0, 0) + jitter, Vector3.UP)
+
+
+## How far back the camera must be (looking at `focus` from `off_dir`) to keep every point inside a
+## safe frame: the middle of the screen, clear of the top cards and the bottom bar.
+func _cam_need(focus: Vector3, off_dir: Vector3, pts: Array[Vector3]) -> float:
+	var f := -off_dir
+	var r_ax := f.cross(Vector3.UP).normalized()
+	var u_ax := r_ax.cross(f)
+	var tan_v := tan(deg_to_rad(cam.fov * 0.5))
+	var vp := get_viewport().get_visible_rect().size
+	var tan_h := tan_v * (vp.x / maxf(vp.y, 1.0))
+	var need := 0.0
+	for p in pts:
+		var r: Vector3 = p + Vector3(0, 0.9, 0) - (focus + Vector3(0, 1.0, 0))
+		var depth_off := r.dot(f)
+		need = maxf(need, absf(r.dot(r_ax)) / (tan_h * 0.72) - depth_off)
+		need = maxf(need, absf(r.dot(u_ax)) / (tan_v * 0.62) - depth_off)
+	return need
 
 
 func _mouse_ground() -> Vector2:
@@ -2354,7 +2551,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and cam_drag:
 		cam_yaw -= event.relative.x * 0.008
 		cam_pitch = clampf(cam_pitch + event.relative.y * 0.005, deg_to_rad(22.0), deg_to_rad(72.0))
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseButton and event.pressed and vrole == "":
 		var n: int = _weapons(me()).size()
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			weapon_i = (weapon_i + 1) % n
@@ -2813,6 +3010,8 @@ func _enter_camp() -> void:
 	Look.apply(CAMP_LOOK, env, sun, lamp_mats)
 	cam.fov = 55.0
 	cam_yaw = 0.0
+	camp_orbit = 0.0
+	camp_sky = 0.0
 	partner_target = {}
 
 
@@ -2826,6 +3025,8 @@ func _exit_camp() -> void:
 	hud.show_loadout("")
 	hud.show_weapon_pick([], [], [], WEAPON_NAMES, me(), "")
 	pick_sig = ""
+	camp_talk.clear()
+	hud.hide_speech()
 	_update_slots()
 	curse = -1.0  # _draw_stage puts the park's look back
 	hud.set_camp(false)
@@ -2901,15 +3102,17 @@ func _camp_frame(delta: float) -> void:
 		_draw_lines()
 	var next_l := mini(arena_level + 1, Combat.LEVELS.size() - 1)
 	var all_next := _camp_weapons()
-	if all_next.size() > SLOTS and all_next.filter(func(x): return x in benched).is_empty():
-		benched.append("stones")  # 5 weapons, 4 slots: the stones stay unless you pick another
 	var taking := all_next.filter(func(x): return not (x in benched))
+	while taking.size() > SLOTS:  # 3 slots: the oldest stays by the fire (Ash keeps his stick) unless you pick another
+		var drop: String = taking[1] if me() == Combat.ASH else taking[0]
+		benched.append(drop)
+		taking.erase(drop)
 	var fresh := all_next.filter(func(x): return Combat.WEAPONS[x].get("level", 0) == next_l and next_l > arena_level)
 	var sig := "%s|%s|%s" % [all_next, taking, next_l]
 	if sig != pick_sig:
 		pick_sig = sig
-		hud.show_weapon_pick(all_next, taking, fresh, WEAPON_NAMES, me(), "%s's weapons for %s   ·   click or press 1-%d to take or leave one   ·   %d / %d slots" % [
-			NAMES[me()], Combat.LEVELS[next_l].name, all_next.size(), taking.size(), SLOTS])
+		hud.show_weapon_pick(all_next, taking, fresh, WEAPON_NAMES, me(), "Pack for %s   ·   %d / %d" % [Combat.LEVELS[next_l].name, taking.size(), SLOTS],
+			"Click a weapon (or press 1-%d) to take it or leave it by the fire" % all_next.size())
 	if lit >= Combat.LANTERNS:
 		hud.set_camp(true, "Enter: on to %s" % Combat.LEVELS[next_l].name)
 	else:
@@ -2918,10 +3121,50 @@ func _camp_frame(delta: float) -> void:
 	_camp_camera(delta)
 
 
-func _camp_camera(_delta: float) -> void:
+func _camp_camera(delta: float) -> void:
+	# Build 18: while you pack, the camera circles slowly round the camp, left to right; once you hold
+	# hands it settles behind the two of you, looking up at the lanterns and the stars.
+	var lit: int = int(snap[28]) if snap.size() > 28 else 0
+	var holding: bool = snap.size() > 30 and (bool(snap[29]) or bool(snap[30]))
+	var to_sky := 1.0 if (holding or lit > 0) else 0.0
+	camp_sky = move_toward(camp_sky, to_sky, delta / 2.5)
+	if camp_sky < 1.0:
+		camp_orbit += delta * CAMP_ORBIT_SPEED * (1.0 - camp_sky)
+	var k := ease(camp_sky, -2.0)
+	var c := Vector3(0, 0.0, 1.0)
+	var orbit_pos := c + Vector3(sin(camp_orbit) * 6.4, 2.3, cos(camp_orbit) * 6.4)
+	var orbit_look := c + Vector3(0, 0.75, 0)
 	var sway := sin(camp_t * 0.12) * 0.6
-	cam.position = CAMP_AT + Vector3(1.4 + sway, 1.3, 5.9).rotated(Vector3.UP, cam_yaw)
-	cam.look_at(CAMP_AT + Vector3(-0.3 + sway * 0.3, 3.9, -30.0).rotated(Vector3.UP, cam_yaw), Vector3.UP)
+	var sky_pos := Vector3(1.4 + sway, 1.3, 5.9)
+	var sky_look := Vector3(-0.3 + sway * 0.3, 3.9, -30.0)
+	cam.position = CAMP_AT + orbit_pos.lerp(sky_pos, k).rotated(Vector3.UP, cam_yaw)
+	cam.look_at(CAMP_AT + orbit_look.lerp(sky_look, k).rotated(Vector3.UP, cam_yaw), Vector3.UP)
+	_camp_talk(delta)
+
+
+## The campfire talk, one line at a time, as a bubble over whoever says it.
+func _camp_talk(delta: float) -> void:
+	if camp_talk.is_empty():
+		hud.hide_speech()
+		return
+	camp_talk_t += delta
+	var line: String = camp_talk[0]
+	var who := Combat.ASH if line.begins_with("Ash") else Combat.ANA
+	var text := line.substr(line.find(":") + 1).strip_edges()
+	var dur := 2.4 + 0.055 * text.length()
+	if camp_talk_t >= dur:
+		camp_talk.remove_at(0)
+		camp_talk_t = -0.45  # a breath between lines
+		hud.hide_speech()
+		return
+	if camp_talk_t < 0.0:
+		return
+	var a := clampf(minf(camp_talk_t / 0.25, (dur - camp_talk_t) / 0.3), 0.0, 1.0)
+	var head: Vector3 = heroes[who].position + Vector3(0, 1.3, 0)
+	if cam.is_position_behind(head):
+		hud.hide_speech()
+		return
+	hud.speech(who, text, cam.unproject_position(head), a)
 
 
 func _send_lantern(n: int) -> void:
@@ -3234,7 +3477,7 @@ func _weapons(i: int, l := -1) -> Array:
 	var lv := arena_level if l < 0 else l
 	var all: Array = ALL_WEAPONS[i].filter(func(w): return Combat.WEAPONS[w].get("level", 0) <= lv)
 	var ws: Array = all.filter(func(w): return i != me() or not (w in benched))  # your campfire pick
-	while ws.size() > SLOTS:  # 4 slots: the oldest goes first (the stones) if nothing was left at the fire
+	while ws.size() > SLOTS:  # 3 slots: the oldest goes first (Ash keeps his stick) if nothing was left at the fire
 		ws.remove_at(1 if i == Combat.ASH else 0)
 	return ws if not ws.is_empty() else [all[0]]
 
@@ -3253,6 +3496,8 @@ func _ai_weapon(i: int, dist: float) -> String:
 func _update_slots() -> void:
 	if hud == null:
 		return
+	if vrole != "":  # build 18 fix: in a villain ending the bar is HIS (a wheel scroll used to swap in Ash's
+		return       # weapons, and the freed tiles then crashed the game)
 	weapon_i = mini(weapon_i, _weapons(me()).size() - 1)
 	hud.set_slots(_weapons(me()), weapon_i, WEAPON_NAMES, me(), arena_level)
 
@@ -3321,6 +3566,7 @@ func _build_story_props() -> void:
 func _story_intro(l: int) -> void:
 	if hud != null and l < STORY_INTRO.size():
 		hud.show_story(STORY_INTRO[l][0], STORY_INTRO[l][1], 6.5)
+		intro_t = INTRO_SHOT  # build 18: open wide and low over the place (its landmarks), then settle in
 
 
 func _hint(key: String, text: String, t: float) -> void:
@@ -3364,7 +3610,7 @@ func _phrase(i: int, k: int) -> void:
 	sfx.play("pickup", heroes[i].position, 1.3)
 
 
-## The campfire weapon pick: 1-5 (or a click) takes a weapon along or leaves it at the fire. 4 slots, at least 1.
+## The campfire weapon pick: 1-5 (or a click) takes a weapon along or leaves it at the fire. 3 slots, at least 1.
 func _camp_pick(n: int) -> bool:
 	var all_next := _camp_weapons()
 	if n >= all_next.size():
@@ -3385,7 +3631,7 @@ func _toggle_weapon(w: String) -> void:
 	var taking := all_next.filter(func(x): return not (x in benched))
 	if w in benched:
 		if taking.size() >= SLOTS:
-			_say("4 slots: leave one first", 1.8)
+			_say("%d slots: leave one first" % SLOTS, 1.8)
 			return
 		benched.erase(w)
 	elif taking.size() > 1:
@@ -3455,6 +3701,8 @@ func _villain_frame(delta: float) -> void:
 		fire = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not _over_ui()
 		slam = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not _over_ui()
 		at = _mouse_ground()
+	vmove_dir = move if move.length() > 0.1 else vmove_dir
+	vaim_at = at
 	if role == "attack":
 		move = Vector2.ZERO
 		keys.clear()
@@ -3471,7 +3719,14 @@ func _villain_frame(delta: float) -> void:
 		for k in keys:
 			combat.villain_power(k)
 	else:
-		_vmove.rpc_id(1, move.x, move.y)
+		if role != "attack":
+			_vmove.rpc_id(1, move.x, move.y)
+		elif vfire_cd <= 0.0 and (fire or slam):  # build 18: the partner can be his thrower too
+			vfire_cd = 0.15
+			if slam:
+				_send_act("vpow_slam")
+			else:
+				_send_act("vpow_hurl", at)
 		for k in keys:
 			_villain_key(k)
 
@@ -3696,6 +3951,7 @@ func _draw_story(delta: float) -> void:
 	_draw_loot()
 	if st != "villain" and vrole != "":
 		vrole = ""
+		hud.clear_villain_slots()
 		_update_slots()
 	if st == "choice" and autoplay and not locked:
 		auto_pick_t += delta
@@ -3903,7 +4159,17 @@ func _flame(i: int, d: Vector2) -> void:
 		p.amount = 70
 		p.lifetime = 0.45
 		p.local_coords = false
-		p.mesh = _quad(0.4, _glow_mat(Color(2.2, 0.85, 0.25, 0.8), true))
+		var fm := _glow_mat(Color(1, 1, 1), true)  # build 18: soft round flames, mixed (not added) so they show on snow
+		fm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+		fm.vertex_color_use_as_albedo = true
+		fm.albedo_texture = _soft_dot()
+		p.mesh = _quad(0.5, fm)
+		var g := Gradient.new()
+		g.set_color(0, Color(1.0, 0.95, 0.55, 1.0))
+		g.set_color(1, Color(0.35, 0.06, 0.02, 0.0))
+		g.add_point(0.25, Color(1.0, 0.62, 0.12, 0.95))
+		g.add_point(0.6, Color(0.9, 0.22, 0.03, 0.75))
+		p.color_ramp = g
 		p.direction = Vector3(0, 0, -1)
 		p.spread = 16.0
 		p.initial_velocity_min = 7.0

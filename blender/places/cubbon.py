@@ -38,8 +38,8 @@ root = P.scene_root("Cubbon")
 
 # ------------------------------------------------------------------ materials
 bark = P.principled("MI_Bark", image=P.load_image(f"{RUINS}/Textures/Bark_Texture.jpg"), rough=1.0)
-leaves = P.principled("MI_Leaves", image=P.load_image(f"{RUINS}/Textures/Leaf_Texture.png"),
-                      alpha_clip=True, rough=0.9, cull=False)
+leaf_img = P.load_image(f"{RUINS}/Textures/Leaf_Texture.png")
+leaves = P.principled("MI_Leaves", image=leaf_img, alpha_clip=True, rough=0.9, cull=False)
 iron = P.principled("MI_Iron", (0.035, 0.06, 0.045), rough=0.45, metal=0.6)
 stone = P.principled("MI_Stone", (0.2, 0.18, 0.15), rough=0.85)
 bronze = P.principled("MI_Bronze", (0.16, 0.26, 0.2), rough=0.4, metal=0.75)
@@ -63,6 +63,8 @@ TREES = [rebind(P.load_blend(f"{RUINS}/Blends/{n}.blend", n), TREE_MATS) for n i
 BUSHES = [rebind(P.load_blend(f"{RUINS}/Blends/{n}.blend", n), TREE_MATS) for n in ("Bush_Large", "Bush_Round")]
 stag = rebind(P.load_blend(f"{RUINS}/Blends/Statue_Stag.blend", "Statue_Stag"), {"Stone": bronze})
 bench = P.load_gltf(f"{PROPS}/Bench.gltf", "Bench")
+import cubbon_landmarks as LM  # noqa: E402  (build 18: library, Vidhana Soudha, pink trees, picnic mats)
+LMK = LM.templates(bark, leaf_img, TREES[1:])
 TEX_OUT = os.environ.get("YOM_TEX_OUT", "/tmp/yom_textures")
 os.makedirs(TEX_OUT, exist_ok=True)
 FAR = []
@@ -254,7 +256,8 @@ PATHS = [  # (control points, width)
     ([(0, -7), (0, -20), (0, -31.5), (0, -33)], 3.0),                              # north, to the glasshouse
     ([(7, 0), (14, 2.5), (22, -2), (31, -6), (48, -9), (80, -10)], 2.6),            # east
     ([(-7, 0), (-14, -2.5), (-22, 2), (-31, 6), (-48, 9), (-80, 10)], 2.6),         # west
-    ([(5, -5), (11, -13), (19, -17), (24, -25), (27.5, -31), (30, -40)], 1.7),      # north-east walk
+    ([(5, -5), (11, -13), (19, -17), (24, -25), (27.5, -31), (30, -37.5)], 1.7),    # north-east walk, to Vidhana Soudha
+    ([(-5, -5), (-7.5, -7.5), (-10, -10), (-12.6, -12.6)], 2.4),                    # build 18: to the library door
     ([(-5, 5), (-11, 13), (-19, 17), (-24, 25), (-27.5, 31), (-30, 40)], 1.7),      # south-west walk
 ]
 PATHS = [(P.catmull(pts, 10), w) for pts, w in PATHS]
@@ -263,6 +266,16 @@ PLAZA = 7.0
 BEDS = [(math.cos(a) * 10.6, math.sin(a) * 10.6) for a in (math.pi / 4 * k for k in (1, 3, 5, 7))]
 BED_R = 1.9
 GLASS = (0.0, -37.5, 19.0, 10.0)      # centre x, z, size x, z (with the plinth)
+
+
+LIB = (-18.0, -18.0, 11.5)            # build 18: the red library in the north-west corner (centre x, z, radius)
+SOUDHA = (40.0, -53.0, 34.0, 13.5)     # Vidhana Soudha beyond the north-east fence (centre x, z, half x, half z)
+
+
+def near_landmark(x, z, margin=0.0):
+    if math.hypot(x - LIB[0], z - LIB[1]) < LIB[2] + margin:
+        return True
+    return abs(x - SOUDHA[0]) < SOUDHA[2] + margin and abs(z - SOUDHA[1]) < SOUDHA[3] + margin
 
 
 def path_clear(x, z, margin):
@@ -414,7 +427,8 @@ for side in range(4):
     for i in range(int(2 * (FENCE - 1) / 2.0)):
         u = -(FENCE - 1) + 1.0 + i * 2.0
         x, z, rot = [(u, -(FENCE - 0.9), 0), (FENCE - 0.9, u, math.pi / 2), (u, FENCE - 0.9, 0), (-(FENCE - 0.9), u, math.pi / 2)][side]
-        if gap_at(x, z) or gap_at(x + math.cos(rot), z - math.sin(rot)) or gap_at(x - math.cos(rot), z + math.sin(rot)):
+        if gap_at(x, z) or gap_at(x + math.cos(rot), z - math.sin(rot)) or gap_at(x - math.cos(rot), z + math.sin(rot)) \
+                or near_landmark(x, z, 0.3):
             continue
         S.add("Hedge", hedge, x, z, rot=rot + rng.uniform(-0.02, 0.02), sxyz=(1.0, 1.0, rng.uniform(0.92, 1.1)))
 gates = []
@@ -428,22 +442,30 @@ for gx, gz, r in GAPS:
 
 # trees: a few big shade trees inside the play area (colliders), woods outside the fence
 inside = P.poisson(rng, 10, lambda: (rng.uniform(-26, 26), rng.uniform(-26, 26)),
-                   lambda x, z: math.hypot(x, z) > 12 and path_clear(x, z, 3.5)
+                   lambda x, z: math.hypot(x, z) > 12 and path_clear(x, z, 3.5) and not near_landmark(x, z, 2.5)
                    and min(math.hypot(x - bx, z - bz) for bx, bz in BEDS) > 4, 11)
 for x, z in inside:
-    t = rng.choice(TREES[1:])
+    ti = rng.randrange(len(TREES) - 1)
     s = rng.uniform(2.6, 3.1)
+    if rng.random() < 0.6:   # build 18: pink trumpet trees (Tabebuia) in bloom, petals fallen round them
+        t = LMK["pinks"][ti]
+        S.add("Petals", LMK["petals"], x, z, rot=rng.uniform(0, 6.28), scale=s / 2.6)
+    else:
+        t = TREES[1 + ti]
     S.add("Tree_" + t.name, t, x, z, rot=rng.uniform(0, 6.28), scale=s)
     colliders["circles"].append([round(x, 2), round(z, 2), round(0.17 * s, 2)])
 outside = P.poisson(rng, 170, lambda: (rng.uniform(-54, 54), rng.uniform(-54, 54)),
-                    lambda x, z: max(abs(x), abs(z)) > FENCE + 3 and path_clear(x, z, 2.5) and not in_glasshouse(x, z, 4), 5.6)
+                    lambda x, z: max(abs(x), abs(z)) > FENCE + 3 and path_clear(x, z, 2.5) and not in_glasshouse(x, z, 4)
+                    and not near_landmark(x, z, 4), 5.6)
 for x, z in outside:
     e = max(abs(x), abs(z))
     t = TREES[0] if e > 46 and rng.random() < 0.6 else rng.choice(TREES)
+    if e < 44 and t is not TREES[0] and rng.random() < 0.4:   # build 18: pink ones along the fence too
+        t = LMK["pinks"][TREES.index(t) - 1]
     S.add("Tree_" + t.name, t, x, z, rot=rng.uniform(0, 6.28), scale=rng.uniform(2.3, 3.2), y=berm(x, z) - 0.1)
 
 far = P.poisson(rng, 900, lambda: (rng.uniform(-92, 92), rng.uniform(-92, 92)),
-                lambda x, z: max(abs(x), abs(z)) > 50 and path_clear(x, z, 2.0), 4.2)
+                lambda x, z: max(abs(x), abs(z)) > 50 and path_clear(x, z, 2.0) and not near_landmark(x, z, 6), 4.2)
 for x, z in far:
     t = rng.choice(FAR)
     S.add("Far_" + t.name.split("_", 1)[1], t, x, z, rot=rng.uniform(0, 6.28), scale=rng.uniform(2.4, 3.4), y=berm(x, z) - 0.2)
@@ -451,7 +473,7 @@ for x, z in far:
 # bushes along the inside of the hedge and by path edges; flower tufts in the beds; grass tufts
 for x, z in P.poisson(rng, 70, lambda: (rng.uniform(-29, 29), rng.uniform(-29, 29)),
                       lambda x, z: (max(abs(x), abs(z)) > 26 or not path_clear(x, z, 1.4)) and path_clear(x, z, 0.9)
-                      and math.hypot(x, z) > PLAZA + 1.5 and max(abs(x), abs(z)) < 29.2, 3.0):
+                      and math.hypot(x, z) > PLAZA + 1.5 and max(abs(x), abs(z)) < 29.2 and not near_landmark(x, z, 1.0), 3.0):
     b = rng.choice(BUSHES)
     S.add(b.name, b, x, z, rot=rng.uniform(0, 6.28), scale=rng.uniform(1.1, 1.6))
 for bx, bz in BEDS:
@@ -467,7 +489,7 @@ for k in range(2200):
         x, z = tx + math.cos(a) * rr, tz + math.sin(a) * rr
     else:
         x, z = rng.uniform(-44, 44), rng.uniform(-44, 44)
-    if not path_clear(x, z, 0.25) or math.hypot(x, z) < PLAZA + 0.3 or in_glasshouse(x, z, 3):
+    if not path_clear(x, z, 0.25) or math.hypot(x, z) < PLAZA + 0.3 or in_glasshouse(x, z, 3) or near_landmark(x, z, 0.5):
         continue
     if any(math.hypot(x - bx, z - bz) < BED_R + 0.3 for bx, bz in BEDS):
         continue
@@ -477,6 +499,30 @@ for k in range(2200):
     S.add("GrassTuft", grass, x, z, rot=rng.uniform(0, 6.28), scale=rng.uniform(0.7, 1.3), y=y)
 
 glasshouse(GLASS[0], GLASS[1])
+
+# build 18: the red State Central Library in the north-west corner, its door facing the plaza
+LIB_ROT = math.pi / 4
+
+
+def lib_pt(lx, ly):
+    c, s_ = math.cos(LIB_ROT), math.sin(LIB_ROT)
+    return LIB[0] + lx * c - ly * s_, LIB[1] - (lx * s_ + ly * c)
+
+
+P.place(root, LMK["library"], "Library", LIB[0], LIB[1], rot=LIB_ROT)
+for lx, ly, r in ((0, 0, 6.4), (9.6, 0.5, 4.7), (-9.6, 0.5, 4.7), (0, -6.6, 1.9)):
+    x, z = lib_pt(lx, ly)
+    colliders["circles"].append([round(x, 2), round(z, 2), r])
+# Vidhana Soudha beyond the north-east fence, its steps where the north-east walk ends
+P.place(root, LMK["soudha"], "VidhanaSoudha", SOUDHA[0], SOUDHA[1])
+# picnic mats on the open lawns (no colliders: you can walk over them)
+trunks = [(c[0], c[1]) for c in colliders["circles"]]
+mats = P.poisson(rng, 7, lambda: (rng.uniform(-25, 25), rng.uniform(-25, 25)),
+                 lambda x, z: path_clear(x, z, 2.2) and math.hypot(x, z) > PLAZA + 4 and not near_landmark(x, z, 2.0)
+                 and min(math.hypot(x - a, z - b) for a, b in trunks) > 3.2
+                 and min(math.hypot(x - bx, z - bz) for bx, bz in BEDS) > 3.8, 9)
+for k, (x, z) in enumerate(mats):
+    P.place(root, LMK["mats"][k % 3], "PicnicMat_%d" % k, x, z, rot=rng.uniform(0, 6.28))
 print(f"scattered {S.count}  {time.time() - T0:.0f}s", flush=True)
 
 # ------------------------------------------------------------------ markers for the game
