@@ -270,7 +270,6 @@ class Actor:
     def hide(self, h=True):
         for o in self.objs:
             o.hide_render = h
-            o.hide_viewport = h
 
     def place(self, x, y, z=0.0, face=(0, -1), scale=1.0):
         self.arm.location = (x, y, z)
@@ -609,6 +608,8 @@ def setup(res=(1280, 720), samples=24):
     c.device, c.samples = pick_device(), samples
     c.use_adaptive_sampling, c.adaptive_threshold = True, 0.05
     c.use_denoising, c.denoiser = True, "OPENIMAGEDENOISE"
+    if c.device == "GPU" and hasattr(c, "denoising_use_gpu"):
+        c.denoising_use_gpu = True
     c.max_bounces, c.diffuse_bounces, c.glossy_bounces = 2, 1, 1
     c.transparent_max_bounces, c.transmission_bounces = 8, 1
     c.caustics_reflective = c.caustics_refractive = False
@@ -626,6 +627,13 @@ def setup(res=(1280, 720), samples=24):
     w.use_nodes = True
     s.world = w
     return cam
+
+
+def rest_viewport():
+    """Only skeletons, lights and the camera stay live between renders. Posing updates the scene dozens of times a
+    frame, and skinning every character each time cost more than the render itself. The render still sees all."""
+    for o in bpy.data.objects:
+        o.hide_viewport = o.type == "MESH"
 
 
 def sky(color, strength=1.0):
@@ -1092,6 +1100,7 @@ def render_frames(args, total, stage, cam, who):
     """Render the chosen frames (skipping finished ones) and note where each head is, for the speech bubbles."""
     from bpy_extras.object_utils import world_to_camera_view
     sc = bpy.context.scene
+    rest_viewport()
     frames = [int(x) for x in args.frames.split(",")] if args.frames else range(args.f0, min(args.f1, total), args.step)
     for f in frames:
         dst = os.path.join(args.out, f"f{f:05d}.jpg")
@@ -1099,6 +1108,7 @@ def render_frames(args, total, stage, cam, who):
             continue
         t1 = time.time()
         stage(f / FPS)
+        t2 = time.time()
         bpy.context.view_layer.update()
         heads = {}
         for n, w in who.items():
@@ -1109,4 +1119,4 @@ def render_frames(args, total, stage, cam, who):
         sc.render.filepath = dst + ".tmp.jpg"
         bpy.ops.render.render(write_still=True)
         os.replace(dst + ".tmp.jpg", dst)
-        print(f"FRAME {f} {time.time() - t1:.1f}s", flush=True)
+        print(f"FRAME {f} {time.time() - t1:.1f}s (posing {t2 - t1:.1f}s)", flush=True)
