@@ -1,0 +1,110 @@
+<!doctype html><meta charset="utf-8">
+<!-- One page draws every poster: poster.html?p=always&f=story&art=/folder/with/the/renders  (see export.sh) -->
+<style>
+@font-face{font-family:Rozha;src:url(fonts/rozha-one-latin-400-normal.woff2)}
+@font-face{font-family:Mukta;src:url(fonts/mukta-latin-400-normal.woff2)}
+@font-face{font-family:Mukta;font-weight:600;src:url(fonts/mukta-latin-600-normal.woff2)}
+:root{--cream:#fff1d6;--night:#0b1512;--red:#c3202e;--blue:#1f4f8f;--card:#f6ead0}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:var(--night);color:var(--cream)}
+#p{position:relative;width:100vw;height:100vh;overflow:hidden}
+.art,.strip{position:absolute;inset:0;background-repeat:no-repeat}
+.shade{position:absolute;inset:0}
+.t{position:absolute;font-family:Rozha;line-height:.82;letter-spacing:-.01em;text-shadow:0 .03em .25em rgba(0,0,0,.45)}
+.t i{font-style:normal;font-size:.5em;letter-spacing:0;margin:0 .22em 0 .26em;vertical-align:.12em}
+.t.stack span{display:block}.t.stack i{display:inline-block;margin:0 .25em 0 .08em}
+.h{position:absolute;font-family:Rozha;line-height:1.02;text-wrap:balance;text-shadow:0 .03em .3em rgba(0,0,0,.5)}
+.s{position:absolute;font-family:Mukta;font-weight:600;line-height:1.3;text-wrap:balance;text-shadow:0 0 .5em rgba(0,0,0,.7)}
+.pl{position:absolute;font-family:Mukta;font-weight:600;text-align:center;text-shadow:0 0 .4em rgba(0,0,0,.8),0 0 .15em rgba(0,0,0,.6);white-space:nowrap}
+.seam{position:absolute;top:0;bottom:0;width:4px;margin-left:-2px;background:var(--cream)}
+/* the court card */
+.cardbg{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,#7c1420,#3c0810 75%)}
+.card{position:absolute;background:var(--card);box-shadow:0 .02em 0 #fff inset,0 30px 90px rgba(0,0,0,.55);overflow:hidden}
+.frame{position:absolute;border:3px solid var(--blue);overflow:hidden}
+.half{position:absolute;overflow:hidden}
+.half img{position:absolute}
+.ix{position:absolute;font-family:Rozha;line-height:.8;color:var(--red)}
+.ix svg{display:block;margin-top:.16em;width:.5em;height:.5em}
+.band{position:absolute;display:flex;align-items:center;justify-content:center;background:var(--card);color:var(--red);font-family:Rozha}
+</style><div id="p"></div>
+<script>
+const q=new URLSearchParams(location.search),P=q.get('p'),F=q.get('f'),ART=q.get('art'),W=innerWidth,H=innerHeight,el=document.getElementById('p');
+const wide=['wide','cover','banner'].includes(F),SRC=wide?[1920,1080]:[1080,1920];
+const add=(c,css,html='')=>{const d=document.createElement('div');d.className=c;Object.assign(d.style,css);d.innerHTML=html;el.append(d);return d};
+const px=v=>v+'px';
+// art: zoom 1 = just covers the page; fx, fy = which part of the spare picture shows (0 to 1)
+function fit(name,z,fx,fy,clip){const k=Math.max(W/SRC[0],H/SRC[1])*z,w=SRC[0]*k,h=SRC[1]*k;
+ return add('art',{backgroundImage:`url(${ART}/${name}_${wide?'wide':'tall'}.png)`,backgroundSize:`${w}px ${h}px`,backgroundPosition:`${(W-w)*fx}px ${(H-h)*fy}px`,clipPath:clip||'none'}),{x:u=>(W-w)*fx+u*w,y:v=>(H-h)*fy+v*h}}
+const shade=g=>add('shade',{background:g});
+const title=(css,stack)=>add('t'+(stack?' stack':''),css,stack?'<span>You</span><span><i>or</i>Me?</span>':'You<i>or</i>Me?');
+const head=(t,css)=>add('h',css,t),sub=(t,css)=>add('s',css,t);
+const CO='A co-op adventure for two';
+const foot=(c,a)=>`linear-gradient(to top,rgba(${c},${a}) 4%,rgba(${c},${a*.78}) 18%,rgba(${c},0) 42%)`,
+      side=(c,a)=>`linear-gradient(to right,rgba(${c},${a}),rgba(${c},${a*.7}) 34%,rgba(${c},0) 60%)`,
+      top_=(c,a)=>`linear-gradient(to bottom,rgba(${c},${a}),rgba(${c},0) 42%)`;
+const C={left:0,right:0,textAlign:'center'};
+
+// a poster with one picture: a line that sets the scene, the title, and what the game is
+function scene(name,o){
+ const a=o[F]||o.def; fit(name,a.z||1,a.fx??.5,a.fy??.5);
+ if(F==='banner'){shade(side(o.rgb,.8));title({left:px(W*.05),top:px(H*.24),fontSize:px(H*.31)});sub(CO,{left:px(W*.053),top:px(H*.64),fontSize:px(H*.085)});return}
+ if(F==='cover'){shade(foot(o.rgb,.95));title({...C,bottom:px(H*.075),fontSize:px(W*.205)});return}
+ if(wide){shade(side(o.rgb,.82));
+  head(o.line,{left:px(W*.055),top:px(H*.12),width:px(W*(o.lw||.43)),fontSize:px(H*(o.big||.115))});
+  if(o.more)sub(o.more,{left:px(W*.057),top:px(H*.5),width:px(W*.36),fontSize:px(H*.05)});
+  title({left:px(W*.055),bottom:px(H*.19),fontSize:px(H*.15)});sub(CO,{left:px(W*.057),bottom:px(H*.09),fontSize:px(H*.048)});return}
+ if(F==='story'){shade(foot(o.rgb,.92));shade(top_(o.rgb,.75));
+  head(o.line,{left:'8%',right:'8%',textAlign:'center',top:px(H*.165),fontSize:px(W*(o.bigS||.092))});
+  title({...C,bottom:px(H*.215),fontSize:px(W*.2)});sub(CO,{...C,bottom:px(H*.172),fontSize:px(W*.042)});return}
+ const sq=F==='square';shade(foot(o.rgb,.96));shade(top_(o.rgb,.6));
+ head(o.line,{left:'7%',right:'7%',textAlign:'center',top:px(H*.05),fontSize:px(W*(o.bigP||.078)*(sq?.86:1))});
+ title({...C,bottom:px(H*.115),fontSize:px(W*(sq?.17:.2))});sub(CO,{...C,bottom:px(H*.05),fontSize:px(W*.038)});
+}
+
+function walk(){ // the same step in four places, cut down the middle of each hero
+ const o={story:{},ig:{fy:.62},square:{fy:.6},wide:{fy:.35},cover:{fx:.86,fy:.3},banner:{fy:.22}}[F],names=['cubbon','mumbai','manali','hampi'],lab=['Cubbon Park','Mumbai','Manali','Hampi'];
+ const m=fit('walk_cubbon',1,o.fx??.5,o.fy??.5,'inset(0)');el.lastChild.remove();
+ const c=wide?[.583,.681,.779]:[.375,.507,.652],cut=[0,...c.map(m.x),W];
+ names.forEach((n,i)=>fit('walk_'+n,1,o.fx??.5,o.fy??.5,`inset(0 ${W-cut[i+1]}px 0 ${cut[i]}px)`));
+ cut.slice(1,4).forEach(x=>add('seam',{left:px(x)}));
+ if(F==='banner'){shade(side('40,16,8',.72));title({left:px(W*.05),top:px(H*.24),fontSize:px(H*.31)});sub(CO,{left:px(W*.053),top:px(H*.64),fontSize:px(H*.085)});return}
+ if(F==='cover'){shade(foot('12,16,24',.95));title({...C,bottom:px(H*.075),fontSize:px(W*.205)});return}
+ if(wide){shade(side('40,16,8',.78));head('One morning walk.<br>Four cursed places.',{left:px(W*.055),top:px(H*.12),width:px(W*.46),fontSize:px(H*.1)});
+  title({left:px(W*.055),bottom:px(H*.19),fontSize:px(H*.15)});sub(CO,{left:px(W*.057),bottom:px(H*.09),fontSize:px(H*.048)});return}
+ const st=F==='story',sq=F==='square';shade(foot('10,14,20',.94));shade(top_('10,14,20',.72));
+ head('One morning walk. Four cursed places.',{left:'8%',right:'8%',textAlign:'center',top:px(H*(st?.165:.05)),fontSize:px(W*(st?.092:sq?.067:.078))});
+ title({...C,bottom:px(H*(st?.225:.115)),fontSize:px(W*(sq?.17:.2))});sub(CO,{...C,bottom:px(H*(st?.18:.05)),fontSize:px(W*.038)});
+}
+
+function card(){
+ add('cardbg',{});
+ const land=wide,r=land?1.56:1/1.42;let h,w;
+ if(land){h=H*(F==="wide"?.74:.86);w=h*r;if(w>W*.92){w=W*.92;h=w/r}}else{w=W*(F==='story'?.86:F==='square'?.62:.82);h=w/r;if(h>H*.9){h=H*.9;w=h*r}}
+ let x=(W-w)/2,y=(H-h)/2;
+ const lab=F==='wide'||F==='banner';if(F==='wide'){x=W-w-W*.045}
+ if(F==='ig')y-=H*.022;if(F==='square'){y-=0}
+ const c=add('card',{left:px(x),top:px(y),width:px(w),height:px(h),borderRadius:px(Math.min(w,h)*.05)}),S=Math.min(w,h);
+ const put=(p,cls,css,html='')=>{const d=document.createElement('div');d.className=cls;Object.assign(d.style,css);d.innerHTML=html;p.append(d);return d};
+ const m=S*.13,mm=S*.05,fr=put(c,'frame',land?{left:px(m*1.0),right:px(m*1.0),top:px(mm),bottom:px(mm)}:{left:px(m),right:px(m),top:px(mm),bottom:px(mm)});
+ const fw=w-2*m,fh=h-2*mm,band=S*.115;
+ const bg=['repeating-linear-gradient(45deg,#e9c98a 0 14px,#f1d9a6 14px 28px)','repeating-linear-gradient(45deg,#a9c3dc 0 14px,#bcd2e6 14px 28px)'];
+ // You: Ash. Me: Ana, the other way up. Turn the picture round and it is her card.
+ [['card_ash',1],['card_ana',0]].forEach(([n,b],i)=>{
+  const hw=land?(fw-band)/2:fw,hh=land?fh:(fh-band)/2,d=put(fr,'half',{width:px(hw),height:px(hh),background:bg[b],...(i?{right:0,bottom:0,transform:'rotate(180deg)'}:{left:0,top:0})});
+  const im=new Image();im.src=`${ART}/${n}_square.png`;const z=land?hh*1.32:hh*1.62;Object.assign(im.style,{width:px(z),left:px((hw-z)/2+(i?-z*.012:z*.075)),top:px(-z*(i?.255:.225))});d.append(im)});
+ put(c,'band',land?{left:px((w-band)/2),top:px(mm),bottom:px(mm),width:px(band),fontSize:px(S*.085),borderLeft:'3px solid var(--blue)',borderRight:'3px solid var(--blue)'}:{top:px((h-band)/2),left:px(m),right:px(m),height:px(band),fontSize:px(S*.095),borderTop:'3px solid var(--blue)',borderBottom:'3px solid var(--blue)'},'<span style="margin-top:-.12em">or</span>');
+ const heart='<svg viewBox="0 0 32 30"><path fill="#c3202e" d="M16 29C6 20 1 15 1 9a7.600 7.600 0 0 1 15-2 7.600 7.600 0 0 1 15 2c0 6-5 11-15 20z"/></svg>';
+ const T=S*.145,plate={background:'var(--card)',padding:`${S*.035}px ${S*.035}px ${S*.03}px ${S*.045}px`,borderRadius:`0 0 ${S*.03}px 0`,fontSize:px(T)};
+ put(c,'ix',{left:0,top:0,...plate},'You'+heart);put(c,'ix',{right:0,bottom:0,transform:'rotate(180deg)',...plate},'Me?'+heart);
+ const by='You or Me? A co-op adventure for two';
+ if(F==='wide'){head('Two players.<br>One question.',{left:px(W*.045),top:px(H*.2),width:px(x-W*.075),fontSize:px(H*.08)});title({left:px(W*.045),bottom:px(H*.2),fontSize:px(H*.105)});sub(CO,{left:px(W*.046),bottom:px(H*.12),width:px(x-W*.06),fontSize:px(H*.042)})}
+ else if(F==='story')sub(by,{...C,bottom:px(H*.125),fontSize:px(W*.042)});
+ else if(F==='ig')sub(by,{...C,bottom:px(H*.012),fontSize:px(W*.034)});
+}
+
+({always:()=>scene('always',{rgb:'6,22,18',line:'Next to you. Always.',big:.15,bigS:.115,bigP:.088,story:{fy:.5},ig:{fy:.6},square:{fy:.5},wide:{fy:.4},cover:{fx:.74,fy:.2},banner:{fy:.24},def:{}}),
+  storm:()=>scene('storm',{rgb:'8,12,18',line:'What would you give for the one next to you?',bigS:.084,story:{},ig:{fy:.55},square:{fy:.56},wide:{fy:.6},cover:{fx:.8,fy:1,z:1.12},banner:{fy:.22},def:{}}),
+  masked:()=>scene('masked',{rgb:'4,16,10',line:'Someone switched off the morning.',story:{},ig:{fy:.5},square:{fy:.52},wide:{fy:.2},cover:{fx:.85},banner:{fy:.12},def:{}}),
+  manager:()=>scene('manager',{rgb:'26,8,44',line:'Your manager is now a boss fight.',more:'Dodge the laptops.<br>Decline the meeting.',story:{},ig:{fy:.66},square:{fy:.58},wide:{fy:.1},cover:{fx:.8,fy:0},banner:{fy:.08},def:{}}),
+  walk,card})[P]();
+</script>
