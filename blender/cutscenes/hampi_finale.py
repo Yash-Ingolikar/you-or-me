@@ -184,7 +184,7 @@ def dress_ana(a):
     nrm = [v.normal.copy() for v in top.data.vertices]    # the cloth stays under the breastplate when she bends
     for v, n in zip(top.data.vertices, nrm):
         z = v.co.z
-        v.co -= n * 0.016 * smooth(0.83, 0.88, z) * (1 - smooth(1.20, 1.26, z)) * (1 - smooth(0.12, 0.16, abs(v.co.x)))
+        v.co -= n * 0.016 * smooth(0.83, 0.88, z) * (1 - smooth(1.24, 1.30, z)) * (1 - smooth(0.15, 0.19, abs(v.co.x)))
     scarf(a)
     a.face = F.Face(a, (0.36, 0.17, 0.09))
 
@@ -984,7 +984,7 @@ def stage(t):
         lamp(key, HP + Vector((-sx * 5.5, -2.0, 2.2)), HP + Vector((0, 0.2, 1.1)), 80)
         lamp(rim, HP + Vector((sx * 5, 2.0, 2.3)), HP + Vector((0, 0.2, 1.1)), 70)
         lamp(fill, HP + Vector((sx * 6, -1.9, 1.0)), HP + Vector((0, 0.1, 1.1)), 30)
-        F.aim(cam, HP + Vector((gx * mix(4.6, 4.0, q), mix(-2.35, -2.1, q), 1.22)), HP + Vector((0, 0.22, 1.08)), 38, HP + Vector((0, 0.2, 1.2)), 2.8, t=t)
+        F.aim(cam, HP + Vector((gx * mix(6.6, 6.0, q), mix(-2.05, -1.80, q), 1.22)), HP + Vector((0, 0.22, 1.08)), 38, HP + Vector((0, 0.2, 1.2)), 2.8, t=t)
     elif name == "forehead":
         giant(t, 1.0, 16, 10)
         near = smooth(0.0, 1.6, u)
@@ -1388,7 +1388,7 @@ def stage(t):
             o.hide_render = True
     for w in CAST:
         F.sync(w)
-    if name in ("fallen", "spirit", "still"):   # the braid is stiff: it would stick out when she bends or lies
+    if name in ("fallen", "spirit", "still") or (name == "let_go" and gone is ana):   # the braid is stiff: it would stick out when she bends or lies
         for o in F.find(ana, "Ana_Braid"):
             o.hide_render = True
     return name, u
