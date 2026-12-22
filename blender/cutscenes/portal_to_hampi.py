@@ -635,7 +635,7 @@ def stage(t):
             b.reach("r", m + Vector((0.035, 0, 0.01)), hh, fingers=(-0.35, -0.5, -0.7), palm=(-1, 0, 0))
             aim_light(pfill, (0.9, S.y - 2.4, 1.9), (0, S.y, 1.1), 62, (1.0, 0.80, 0.66))
             k = u / 10.4
-            F.aim(cam, (mix(0.45, 0.20, k), S.y - mix(2.45, 2.15, k), mix(1.20, 1.17, k)), (-0.13, S.y, mix(1.03, 1.06, k)), 40, (0, S.y - .1, 1.2), 2.2, t=t)
+            F.aim(cam, (mix(0.45, 0.20, k), S.y - mix(2.45, 2.15, k), mix(1.20, 1.17, k)), (-0.13, S.y, mix(1.18, 1.21, k)), 40, (0, S.y - .1, 1.2), 2.2, t=t)
         else:                    # hand in hand into the light
             y = 3.5 + 2.55 * smooth(0.2, 3.3, u) ** 1.1
             for w, x, ph in ((a, 0.28, 0.0), (b, -0.28, 0.42)):
