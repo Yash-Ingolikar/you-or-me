@@ -22,3 +22,4 @@ python cutscenes/finish.py /tmp/trap out/manali_trap_ana                        
 | `cubbon_morning.py` | Start of a new game, before Cubbon Park | storyboard |
 | `manali_trap.py` | Manali stage 2, when a hero is pinned (`--trapped ana` or `ash`) | story approved |
 | `train_to_mumbai.py` | Between Cubbon Park and Mumbai | storyboard |
+| `bus_to_manali.py` | Between Mumbai and Manali | storyboard |
