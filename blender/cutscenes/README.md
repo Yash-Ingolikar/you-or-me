@@ -9,6 +9,7 @@ python cutscenes/manali_trap.py --out /tmp/trap [--trapped ash] --scale 0.75 --s
 python cutscenes/finish.py /tmp/trap out/manali_trap_ana                                   # glow, bubbles, sound -> .mp4 + .ogv
 ```
 
+- On a PC with a graphics card, use its Blender: set `YOM_GPU=1`, then `blender -b --factory-startup -P cutscenes/cubbon_morning.py -- --out DIR ...`.
 - `--frames 60,200` renders a few stills; `--from/--to/--step` split the work.
 - `--scale 1.5 --samples 32` is the high-quality setting (1080p); it wants a GPU.
 - The characters, wolves and pines come from `game/assets`, so no asset packs are needed.

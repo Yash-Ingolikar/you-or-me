@@ -29,7 +29,7 @@ ap.add_argument("--step", type=int, default=1)
 ap.add_argument("--frames", default="")
 ap.add_argument("--scale", type=float, default=1.0)
 ap.add_argument("--samples", type=int, default=24)
-A = ap.parse_args()
+A = ap.parse_args(F.argv())
 
 SHOTS = [("park", 6.0), ("walk", 7.8), ("photo", 4.4), ("snatch", 2.0), ("runaway", 3.6), ("watcher", 4.0),
          ("dark", 4.6), ("jogger", 4.8), ("ready", 5.8)]

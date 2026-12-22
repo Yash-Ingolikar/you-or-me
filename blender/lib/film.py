@@ -6,6 +6,7 @@ import json
 import math
 import os
 import random
+import sys
 import time
 
 import bpy
@@ -573,13 +574,39 @@ def light(kind, loc, energy, color, size=1.0, target=None, spot=None):
     return o
 
 
+def argv():
+    """The script's own arguments: all of them under python, only those after -- under blender -b -P script.py."""
+    return sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [] if bpy.app.binary_path else sys.argv[1:]
+
+
+def pick_device():
+    """YOM_GPU=1 renders on the graphics card (OptiX if it can, else CUDA, HIP); the default is the CPU."""
+    if not os.environ.get("YOM_GPU"):
+        return "CPU"
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for kind in ("OPTIX", "CUDA", "HIP"):
+        try:
+            prefs.compute_device_type = kind
+        except TypeError:
+            continue
+        prefs.get_devices()
+        cards = [d for d in prefs.devices if d.type == kind]
+        for d in prefs.devices:
+            d.use = d in cards
+        if cards:
+            print("GPU:", kind, [d.name for d in cards], flush=True)
+            return "GPU"
+    print("GPU: none found, using the CPU", flush=True)
+    return "CPU"
+
+
 def setup(res=(1280, 720), samples=24):
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     s.render.fps = FPS
     s.render.resolution_x, s.render.resolution_y = res
     c = s.cycles
-    c.device, c.samples = "CPU", samples
+    c.device, c.samples = pick_device(), samples
     c.use_adaptive_sampling, c.adaptive_threshold = True, 0.05
     c.use_denoising, c.denoiser = True, "OPENIMAGEDENOISE"
     c.max_bounces, c.diffuse_bounces, c.glossy_bounces = 2, 1, 1

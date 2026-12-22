@@ -30,7 +30,7 @@ ap.add_argument("--step", type=int, default=1)
 ap.add_argument("--frames", default="")
 ap.add_argument("--scale", type=float, default=1.0)
 ap.add_argument("--samples", type=int, default=24)
-A = ap.parse_args()
+A = ap.parse_args(F.argv())
 
 # ------------------------------------------------------------------ the script: shots and lines (seconds)
 SHOTS = [("camp_wide", 5.0), ("camp_two", 7.6), ("fire_out", 3.0), ("green_light", 4.4), ("walk_in", 4.2), ("masked_man", 5.0),

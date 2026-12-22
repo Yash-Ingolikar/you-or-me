@@ -29,7 +29,7 @@ ap.add_argument("--step", type=int, default=1)
 ap.add_argument("--frames", default="")
 ap.add_argument("--scale", type=float, default=1.0)
 ap.add_argument("--samples", type=int, default=24)
-A = ap.parse_args()
+A = ap.parse_args(F.argv())
 
 SHOTS = [("viaduct", 5.6), ("seat", 8.4), ("phone", 2.6), ("uneasy", 3.6), ("tunnel", 5.0), ("next_stop", 5.0)]
 LINES = [
