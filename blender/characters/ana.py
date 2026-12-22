@@ -1,5 +1,9 @@
-"""Ana, Cubbon Park look: white kurta with a gold hem, blue jeans, red scarf, white sneakers,
-long burgundy hair. Run: python -I characters/ana.py <out.glb>"""
+"""Ana. YOM_OUTFIT picks the place's look (plan doc: outfits per place); the red scarf and the braid stay in all:
+cubbon  white kurta with a gold hem, blue jeans, white sneakers (the default)
+mumbai  long white lab coat with teal trim, dark trousers
+manali  cream quilted puffer jacket, red knit beanie, jeans, brown boots
+hampi   deep red tunic with a bronze hem, bronze breastplate and belt, brown trousers
+Run: python -I characters/ana.py <out.glb>"""
 import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,48 +21,79 @@ m = c.Marks(arm)
 hair.data.materials[0] = g.recolor(hair.data.materials[0], "MI_Ana_Hair", (0.36, 0.06, 0.09))
 ex["Eyebrows"].data.materials[0] = g.recolor(ex["Eyebrows"].data.materials[0], "MI_Ana_Brows", (0.33, 0.1, 0.09))
 
-kurta_c = g.material("MI_Ana_Kurta", (0.93, 0.91, 0.86), rough=0.85)
-trim_c = g.material("MI_Ana_KurtaTrim", (0.85, 0.62, 0.2), rough=0.45, metal=0.3)
-jeans_c = g.material("MI_Ana_Jeans", (0.13, 0.22, 0.4), rough=0.9)
+OUTFIT = os.environ.get("YOM_OUTFIT", "cubbon")
+LOOK = {  # kurta / coat / puffer, its trim, trousers, shoes
+    "cubbon": [(0.93, 0.91, 0.86), (0.85, 0.62, 0.2), (0.13, 0.22, 0.4), (0.92, 0.92, 0.94)],
+    "mumbai": [(0.9, 0.92, 0.95), (0.08, 0.55, 0.6), (0.14, 0.15, 0.2), (0.16, 0.16, 0.18)],
+    "manali": [(0.92, 0.89, 0.83), (0.84, 0.8, 0.74), (0.13, 0.22, 0.4), (0.36, 0.22, 0.12)],
+    "hampi": [(0.48, 0.07, 0.08), (0.55, 0.33, 0.14), (0.26, 0.18, 0.12), (0.3, 0.2, 0.12)],
+}[OUTFIT]
+covered = []
+extra = []
+kurta_c = g.material("MI_Ana_Kurta", LOOK[0], rough=0.85)
+trim_c = g.material("MI_Ana_KurtaTrim", LOOK[1], rough=0.45, metal=0.0 if OUTFIT in ("mumbai", "manali") else (0.85 if OUTFIT == "hampi" else 0.3),
+                     emission=LOOK[1] if OUTFIT == "mumbai" else None, strength=0.6)
+jeans_c = g.material("MI_Ana_Jeans", LOOK[2], rough=0.9)
 scarf_c = g.material("MI_Ana_Scarf", (0.45, 0.015, 0.03), rough=0.9)
-shoe_c = g.material("MI_Ana_Shoes", (0.92, 0.92, 0.94), rough=0.6)
+shoe_c = g.material("MI_Ana_Shoes", LOOK[3], rough=0.6)
 
-sleeve = m.elbow_x + 0.09            # three-quarter sleeves
-k_bottom, k_top = m.hip - 0.03, m.neck - 0.012
-kurta_top = c.top(body, m, "Ana_Kurta", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.011)
 sneakers = c.sneakers(body, arm, "Ana_Shoes", shoe_c, sole=g.material("MI_Ana_ShoeSole", (0.32, 0.3, 0.3), rough=0.9))
+if OUTFIT != "manali":  # the kurta (and the lab coat, and the Hampi tunic): a top, then a skirt in panels
+    sleeve = m.wrist_x - 0.02 if OUTFIT == "mumbai" else m.elbow_x + 0.09  # three-quarter sleeves (the lab coat: full)
+    k_bottom, k_top = m.hip - 0.03, m.neck - 0.012
+    kurta_top = c.top(body, m, "Ana_Kurta", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.011)
 
-# kurta skirt: front and back panels with side slits so the legs can move; each ring is sized
-# from the body's own cross-section at that height, then flared towards the hem
-z0 = m.hip + 0.005
-hem = m.knee - 0.04
-ws = g.WeightSampler(body)
-def skirt_w(co):
-    t = max(0.0, min(1.0, (z0 - co.z) / (z0 - hem)))
-    # follow the body closely at the top, blend to a pelvis/thigh drape towards the hem
-    return g.blend_weights(ws.at(co), drape_w(co, t), min(1.0, t * 1.6))
-def drape_w(co, t):
-    side = co.x / 0.16
-    k = 0.85 * t ** 0.8
-    l, r = k * max(0.0, min(1.0, 0.5 + side)), k * max(0.0, min(1.0, 0.5 - side))
-    return {"pelvis": 1 - l - r, "thigh_l": l, "thigh_r": r}
-rings = []
-for k in range(8):
-    z = z0 - k * (z0 - hem) / 7
-    cx, cy, rx, ry = g.body_section(body, z, band=(z0 - hem) / 7 + 0.01, pred=lambda co: abs(co.x) < 0.3)
-    f = (k / 7) ** 1.2
-    rings.append((0, cy, z, rx + 0.022 + 0.08 * f ** 0.8, max(ry, 0.8 * rx * min(1, k / 2)) + 0.024 + 0.06 * f ** 0.8))
-arc_f, arc_b = (-math.radians(80), math.radians(80)), (math.radians(100), math.radians(260))
-jeans = c.pants(body, m, "Ana_Jeans", jeans_c, top_z=rings[3][2] + 0.05)  # above this the closed skirt hides the legs
-upper = g.ring_mesh(body, "Ana_KurtaSkirt", rings[:4], kurta_c, segs=44, weights=skirt_w)
-front = g.ring_mesh(body, "Ana_KurtaFront", rings[3:], kurta_c, segs=22, arc=arc_f, weights=skirt_w)
-back = g.ring_mesh(body, "Ana_KurtaBack", rings[3:], kurta_c, segs=22, arc=arc_b, weights=skirt_w)
-lo = rings[-1]
-band = [(0, lo[1], lo[2] + 0.04 - k * 0.0135, lo[3] + 0.002, lo[4] + 0.002) for k in range(4)]
-hemf = g.ring_mesh(body, "Ana_KurtaHemF", band, trim_c, segs=22, arc=arc_f, weights=skirt_w)
-hemb = g.ring_mesh(body, "Ana_KurtaHemB", band, trim_c, segs=22, arc=arc_b, weights=skirt_w)
-for o in (upper, front, back, hemf, hemb):
-    g.smooth(o)
+    # kurta skirt: front and back panels with side slits so the legs can move; each ring is sized
+    # from the body's own cross-section at that height, then flared towards the hem
+    z0 = m.hip + 0.005
+    hem = m.knee - 0.04
+    ws = g.WeightSampler(body)
+    def skirt_w(co):
+        t = max(0.0, min(1.0, (z0 - co.z) / (z0 - hem)))
+        # follow the body closely at the top, blend to a pelvis/thigh drape towards the hem
+        return g.blend_weights(ws.at(co), drape_w(co, t), min(1.0, t * 1.6))
+    def drape_w(co, t):
+        side = co.x / 0.16
+        k = 0.85 * t ** 0.8
+        l, r = k * max(0.0, min(1.0, 0.5 + side)), k * max(0.0, min(1.0, 0.5 - side))
+        return {"pelvis": 1 - l - r, "thigh_l": l, "thigh_r": r}
+    rings = []
+    for k in range(8):
+        z = z0 - k * (z0 - hem) / 7
+        cx, cy, rx, ry = g.body_section(body, z, band=(z0 - hem) / 7 + 0.01, pred=lambda co: abs(co.x) < 0.3)
+        f = (k / 7) ** 1.2
+        rings.append((0, cy, z, rx + 0.022 + 0.08 * f ** 0.8, max(ry, 0.8 * rx * min(1, k / 2)) + 0.024 + 0.06 * f ** 0.8))
+    arc_f, arc_b = (-math.radians(80), math.radians(80)), (math.radians(100), math.radians(260))
+    jeans = c.pants(body, m, "Ana_Jeans", jeans_c, top_z=rings[3][2] + 0.05)  # above this the closed skirt hides the legs
+    upper = g.ring_mesh(body, "Ana_KurtaSkirt", rings[:4], kurta_c, segs=44, weights=skirt_w)
+    front = g.ring_mesh(body, "Ana_KurtaFront", rings[3:], kurta_c, segs=22, arc=arc_f, weights=skirt_w)
+    back = g.ring_mesh(body, "Ana_KurtaBack", rings[3:], kurta_c, segs=22, arc=arc_b, weights=skirt_w)
+    lo = rings[-1]
+    band = [(0, lo[1], lo[2] + 0.04 - k * 0.0135, lo[3] + 0.002, lo[4] + 0.002) for k in range(4)]
+    hemf = g.ring_mesh(body, "Ana_KurtaHemF", band, trim_c, segs=22, arc=arc_f, weights=skirt_w)
+    hemb = g.ring_mesh(body, "Ana_KurtaHemB", band, trim_c, segs=22, arc=arc_b, weights=skirt_w)
+    for o in (upper, front, back, hemf, hemb):
+        g.smooth(o)
+    extra += [kurta_top, upper, front, back, hemf, hemb]
+    covered.append(lambda co: c.torso_arms_covered(m, co, sleeve, k_bottom, k_top))
+    covered.append(lambda co: m.ankle + 0.03 < co.z < m.hip - 0.02 and abs(co.x) < 0.35)
+    if OUTFIT == "hampi":  # a bronze breastplate and a belt over the tunic
+        plate = c.top(body, m, "Ana_Plate", trim_c, 0.14, bottom=m.waist - 0.02, top_z=m.neck - 0.04, offset=0.032, smooth=10)
+        bz = m.waist - 0.04
+        bc = g.body_section(body, bz, pred=lambda co: abs(co.x) < 0.25)
+        belt = g.ring_mesh(body, "Ana_Belt", [(0, bc[1], bz + 0.02, bc[2] + 0.045, bc[3] + 0.045), (0, bc[1], bz - 0.02, bc[2] + 0.045, bc[3] + 0.045)],
+                           g.material("MI_Ana_Belt", (0.24, 0.14, 0.08), rough=0.7), segs=28)
+        extra += [plate, belt]
+else:  # Manali: a quilted puffer to the hips, jeans, boots, a beanie
+    sleeve, k_bottom, k_top = m.wrist_x - 0.01, m.hip - 0.05, m.neck + 0.01
+    puffer = c.top(body, m, "Ana_Puffer", kurta_c, sleeve, bottom=k_bottom, top_z=k_top, offset=0.05, smooth=16)
+    g.split_material(puffer, trim_c, lambda p: int((p.z - k_bottom) / 0.055) % 2 == 1)
+    jeans = c.pants(body, m, "Ana_Jeans", jeans_c, top_z=m.waist, offset=0.016)
+    extra.append(puffer)
+    extra += c.beanie(body, hair, ex["Eyes"], m, "Ana_Beanie", g.material("MI_Ana_Beanie", (0.55, 0.08, 0.12), rough=0.95),
+                      g.material("MI_Ana_BeanieFold", (0.42, 0.05, 0.09), rough=0.95))
+    covered.append(lambda co: c.torso_arms_covered(m, co, sleeve, k_bottom, k_top))
+    covered.append(lambda co: m.ankle + 0.03 < co.z < m.waist - 0.02 and abs(co.x) < 0.35)
 
 # red scarf: a soft loop round the neck, knotted at the front-left, two tails over the chest
 nz = m.neck - 0.02
@@ -95,12 +130,10 @@ for v in braid.data.vertices:  # bulges every few cm, tapering to the tip
     d = v.co - Vector((centre.x, centre.y, z))
     v.co = Vector((centre.x, centre.y, z)) + d * bulge * tip
 
-c.hide_clothed(body, [
-    lambda co: c.torso_arms_covered(m, co, sleeve, k_bottom, k_top),
-    lambda co: m.ankle + 0.03 < co.z < m.hip - 0.02 and abs(co.x) < 0.35,
+c.hide_clothed(body, covered + [
     lambda co: co.z < m.ankle - 0.01 and abs(co.x) < 0.35,
 ])
-meshes = [body, hair, ex["Eyes"], ex["Eyebrows"], kurta_top, jeans, *sneakers, upper, front, back, hemf, hemb, loop, tail, tail2, knot_ob, braid]
+meshes = [body, hair, ex["Eyes"], ex["Eyebrows"], *extra, jeans, *sneakers, loop, tail, tail2, knot_ob, braid]
 print("TRIS", g.tri_count(meshes))
 yom.finish(arm, meshes, HERO, sys.argv[-1])
 print("WROTE", sys.argv[-1])

@@ -11,6 +11,10 @@ extends Node3D
 ## Build 9: Ash's 3-hit stick combo with a lunge and swing trails; bond powers on B (rage, diamond shell).
 
 const HERO_PATHS := ["res://assets/characters/ash.glb", "res://assets/characters/ana.glb"]
+## build 17: an outfit per place (plan doc): park casual, lab jackets, puffers and beanies, bronze armour
+const OUTFITS := [HERO_PATHS, ["res://assets/characters/ash_mumbai.glb", "res://assets/characters/ana_mumbai.glb"],
+	["res://assets/characters/ash_manali.glb", "res://assets/characters/ana_manali.glb"],
+	["res://assets/characters/ash_hampi.glb", "res://assets/characters/ana_hampi.glb"]]
 const ENEMY_PATHS := ["res://assets/characters/zombie_jogger.glb", "res://assets/characters/thief.glb",
 	"res://assets/characters/dog.gltf", "res://assets/characters/brute.gltf", "res://assets/characters/zombie_commuter.glb",
 	"res://assets/characters/drone.gltf", "res://assets/characters/ninja.glb", "res://assets/characters/riot_brute.glb",
@@ -203,6 +207,8 @@ var loot_views: Array = []     # the boss's glowing weapon drops
 var choice_cam := 0.0          # the final choice: how far the camera has moved in
 var beat_t := 0.0
 var choice_light: OmniLight3D
+var lineup_cam := Vector3.ZERO  # --outfits: the camera stays on the line-up
+var worn := -1                 # which place's outfits the heroes have on
 var vrole := ""                # a villain ending: which of his moves this PC has (attack / move / both)
 var weather: GPUParticles3D    # Manali snow, Hampi's storm rain
 var weather_kind := ""
@@ -367,6 +373,8 @@ func _ready() -> void:
 			_go_level(clampi(int(arg.trim_prefix("--level=")) - 1, 0, Combat.LEVELS.size() - 1))
 		elif arg.begins_with("--dev="):  # test hook: a dev panel command (choice, puzzle, boss...)
 			_apply_act(me(), "dev_" + arg.trim_prefix("--dev="), Vector2.ZERO)
+		elif arg == "--outfits":  # test hook: both heroes in all four outfits, side by side, for a picture
+			_outfit_lineup.call_deferred()
 		elif arg == "--lineup":  # test hook: every Manali and Hampi enemy in two rows, frozen, for a picture
 			_lineup.call_deferred()
 		elif arg.begins_with("--pick="):  # test hook: autoplay's answer at the final choice (0-3)
@@ -599,6 +607,9 @@ func _process(delta: float) -> void:
 		_ensure_arena(int(snap[31]))
 	if camp_on:
 		_camp_frame(delta)
+	elif lineup_cam != Vector3.ZERO:  # test pictures only
+		cam.position = lineup_cam + Vector3(0, 1.6, 8.6)
+		cam.look_at(lineup_cam + Vector3(0, 0.95, 0), Vector3.UP)
 	elif choice_cam <= 0.0:
 		_camera(delta)
 	hud.update(snap, me(), Combat.HERO_HP, delta, quality)
@@ -2987,6 +2998,7 @@ func _load_arena(l: int) -> Dictionary:
 	lamp_mats.clear()
 	spawns = []
 	arena_level = l
+	_dress(l)
 	arena = load(ARENAS[l]).instantiate()
 	Instancing.merge(arena)
 	add_child(arena)
@@ -3046,32 +3058,53 @@ func _load_arena(l: int) -> Dictionary:
 
 func _spawn_heroes() -> void:
 	for i in 2:
-		var h: Node3D = load(HERO_PATHS[i]).instantiate()
-		add_child(h)
-		h.position = Vector3(spawns[i].x, 0, spawns[i].y)
-		h.rotation.y = PI
-		heroes.append(h)
-		var ap: AnimationPlayer = h.find_child("AnimationPlayer", true, false)
-		hero_aps.append(ap)
-		anims.append(HeroAnim.make(h))
-		flash_mats.append(_flash_target(h))
-	# Ash's stick, held in his right hand
-	var sk: Skeleton3D = heroes[0].find_child("Skeleton3D", true, false)
-	var att := BoneAttachment3D.new()
-	att.bone_name = "hand_r"
-	sk.add_child(att)
-	stick = MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.025
-	cyl.bottom_radius = 0.035
-	cyl.height = 0.95
-	var wood := StandardMaterial3D.new()
-	wood.albedo_color = Color(0.42, 0.27, 0.14)
-	cyl.material = wood
-	(stick as MeshInstance3D).mesh = cyl
-	att.add_child(stick)
-	stick.position = Vector3(0, 0.08, 0.35)
-	stick.rotation_degrees = Vector3(90, 0, 0)
+		heroes.append(null)
+		hero_aps.append(null)
+		anims.append(null)
+		flash_mats.append(null)
+		_make_hero(i, HERO_PATHS[i], Vector3(spawns[i].x, 0, spawns[i].y), PI)
+	worn = 0
+
+
+## Put hero i in the model at path (an outfit), where the old one stood.
+func _make_hero(i: int, path: String, pos: Vector3, rot: float) -> void:
+	var h: Node3D = load(path).instantiate()
+	add_child(h)
+	h.position = pos
+	h.rotation.y = rot
+	heroes[i] = h
+	hero_aps[i] = h.find_child("AnimationPlayer", true, false)
+	anims[i] = HeroAnim.make(h)
+	flash_mats[i] = _flash_target(h)
+	if i == Combat.ASH:  # Ash's stick, held in his right hand
+		var sk: Skeleton3D = h.find_child("Skeleton3D", true, false)
+		var att := BoneAttachment3D.new()
+		att.bone_name = "hand_r"
+		sk.add_child(att)
+		stick = MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.025
+		cyl.bottom_radius = 0.035
+		cyl.height = 0.95
+		var wood := StandardMaterial3D.new()
+		wood.albedo_color = Color(0.42, 0.27, 0.14)
+		cyl.material = wood
+		(stick as MeshInstance3D).mesh = cyl
+		att.add_child(stick)
+		stick.position = Vector3(0, 0.08, 0.35)
+		stick.rotation_degrees = Vector3(90, 0, 0)
+
+
+## Each place has its own outfits: swap both heroes' models when the level changes.
+func _dress(l: int) -> void:
+	if heroes.size() < 2 or heroes[0] == null or worn == l:
+		return
+	worn = l
+	for i in 2:
+		var old: Node3D = heroes[i]
+		_make_hero(i, OUTFITS[l][i], old.position, old.rotation.y)
+		old.queue_free()
+	spirit_set = -2  # see-through spirits get set again on the new models
 
 
 func _make_meshes() -> void:
@@ -3894,6 +3927,25 @@ func _flame(i: int, d: Vector2) -> void:
 
 
 # ---------------------------------------------------------------- test helpers
+
+func _outfit_lineup() -> void:
+	combat.dev("god")
+	var base := _flat(heroes[0].position) + Vector2(-3.9, 6.0)
+	lineup_cam = Vector3(base.x + 3.9, 0, base.y)
+	hud.root.visible = false
+	for l in 4:
+		for i in 2:
+			var h: Node3D = load(OUTFITS[l][i]).instantiate()
+			add_child(h)
+			h.position = Vector3(base.x + l * 2.3 + i * 0.95, 0, base.y)
+			h.rotation.y = PI * 0.0 + 0.0
+			h.look_at(h.position + Vector3(0, 0, 1), Vector3.UP, true)
+			(h.find_child("AnimationPlayer", true, false) as AnimationPlayer).play("Idle")
+			var tag := _text3d(["Cubbon", "Mumbai", "Manali", "Hampi"][l], 40, Color.WHITE)
+			tag.position = Vector3(0, 2.0, 0)
+			if i == 0:
+				h.add_child(tag)
+
 
 func _lineup() -> void:
 	combat.god = true

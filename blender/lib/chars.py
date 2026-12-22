@@ -132,3 +132,31 @@ def sneakers(body, arm, name, mat, sole=None, clearance=0.012, stations=12, ring
         g.smooth(ob)
         out.append(ob)
     return out
+
+
+def beanie(body, hair, eyes, m, name, mat, fold_mat):
+    """A knit beanie over the hair: a dome lofted from the head's and the hair's own cross-sections,
+    from the crown down to just above the eyebrows, with a folded band at the bottom."""
+    pts = [v.co for ob in (body, hair) for v in ob.data.vertices if v.co.z > m.head]
+    top = max(p.z for p in pts)
+    brow = max(v.co.z for v in eyes.data.vertices) + 0.035
+
+    def sec(z):
+        near = [p for p in pts if abs(p.z - z) < 0.012]
+        ys = [p.y for p in near]
+        return (max(ys) + min(ys)) / 2, max(abs(p.x) for p in near), (max(ys) - min(ys)) / 2
+
+    rings = [(0, sec(top - 0.012)[0], top + 0.03, 0.025, 0.025)]
+    n = 6
+    for k in range(n):
+        z = top - 0.02 - (top - 0.02 - brow) * k / (n - 1)
+        cy, rx, ry = sec(z)
+        lift = 0.018 + 0.006 * (1 - k / (n - 1))
+        rings.append((0, cy, z, rx + lift, ry + lift))
+    dome = g.ring_mesh(body, name, rings, mat, segs=28)
+    g.smooth(dome)
+    cy, rx, ry = rings[-1][1], rings[-1][3], rings[-1][4]
+    band = [(0, cy, brow + 0.045 - k * 0.022, rx + 0.012, ry + 0.012) for k in range(3)]
+    fold = g.ring_mesh(body, name + "Fold", band, fold_mat, segs=28)
+    g.smooth(fold)
+    return [dome, fold]
