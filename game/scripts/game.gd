@@ -190,8 +190,8 @@ const SUMMON_LINES := {3: "The gardener whistles... his dogs come running!", 13:
 const GOAL_TEXT := {"potion": "Reach the potion in the middle of the fort and hold it", "puppet": "Defeat both heroes and make them your puppets",
 	"kill": "Bring both heroes down"}
 const ENDINGS := {
-	"good_ash": ["He stayed", "Ash gave his life so Ana could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAna walks home alone, under a sky with one new star."],
-	"good_ana": ["She stayed", "Ana gave her life so Ash could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAsh walks home alone, under a sky with one new star."],
+	"good_ash": ["She stayed", "Ash gave his life so Ana could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAna walks home alone, under a sky with one new star."],
+	"good_ana": ["He stayed", "Ana gave her life so Ash could end it. The masked man broke apart into the stones of Hampi, and the curse went with him.\nAsh walks home alone, under a sky with one new star."],
 	"villain_potion": ["Kylian wins", "You picked different answers, and he took the potion of invincibility.\nHis name was Kylian. He lost his wife to his own formula, and now nothing can stop him."],
 	"villain_puppet": ["Kylian's puppets", "You wanted you both to live. Kylian saw to it: as his puppets.\nThe curse spreads out from Hampi, and Ash and Ana walk at his side."],
 	"villain_kill": ["Nobody stays", "You chose to go together. Kylian granted it.\nIn the rain at Hampi fort he stands alone, holding his wife's locket."],
@@ -801,7 +801,7 @@ func _stages() -> Array:
 
 
 ## Which playlist fits right now (see Music.SCENES and assets/music/README.md).
-const MUSIC_BY_STAGE := [["", "cubbon", "cubbon_boss"],  # build 23 (Yash): no music in Cubbon's first, morning stage ["mumbai", "mumbai_chaos", "mumbai_chaos"],
+const MUSIC_BY_STAGE := [["cubbon", "cubbon", "cubbon_boss"],  # build 24: as before (the noise Yash meant was in the opening film) ["mumbai", "mumbai_chaos", "mumbai_chaos"],
 	["manali", "manali_boss", "manali_boss"], ["hampi", "hampi", "final"]]
 
 func _music_scene() -> String:
@@ -1465,10 +1465,10 @@ func _fx(ev: Array) -> void:
 		"sacrifice":  # after the answers have been on screen
 			var si: int = ev[1]
 			var card := func() -> void:
-				if si == Combat.ASH:
-					hud.show_story("He stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
+				if si == Combat.ASH:  # build 24 (Yash): "She stays" = Ana lives, Ash gives his life
+					hud.show_story("She stays", "Ash steps forward. \"Finish it, Ana.\" His light leaves him... and stays beside her as a spirit.", 7.0)
 				else:
-					hud.show_story("She stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
+					hud.show_story("He stays", "Ana takes his hands. \"You or me... it was always going to be me.\" Her spirit stays to watch over him.", 7.0)
 				_puff(heroes[si].position + Vector3(0, 1.2, 0), Color(0.8, 1.0, 1.6), 70, 1.0)
 			get_tree().create_timer(Combat.REVEAL_TIME).timeout.connect(func():
 				if not _play_cut(CUT_SACRIFICE % ("ash" if si == Combat.ASH else "ana"), card):  # build 21: the goodbye film
@@ -2022,7 +2022,7 @@ func _build_aim() -> void:
 
 
 func _draw_aim() -> void:
-	if camp_on:
+	if camp_on or _spirit() == me():  # build 24: a ghost has nothing to aim
 		for k in aim:
 			aim[k].visible = false
 		return
@@ -4244,7 +4244,7 @@ func _draw_story(delta: float) -> void:
 			hud.another_ending.emit()
 	if st == "choice" and autoplay and not locked:
 		auto_pick_t += delta
-		if auto_pick_t > 2.0:
+		if auto_pick_t > 2.0 and not "--no-pick" in Cmdline.args():  # --no-pick: test pictures of the choice cards
 			auto_pick_t = 0.0
 			_choose(auto_pick)
 	var vs: Array = snap[37] if snap[37] is Array else []
@@ -4565,8 +4565,13 @@ func _shoot(path: String) -> void:
 	if "--shot-ghost" in args:  # build 23: a close picture of the spirit (after the final choice)
 		while not (ghost_of >= 0 and spirit_age > Combat.REVEAL_TIME + 9.0):  # after the story card
 			await get_tree().process_frame
-		shot_close = heroes[ghost_of]
+		if not "--shot-wide" in args:
+			shot_close = heroes[ghost_of]
 		await get_tree().create_timer(1.0).timeout
+	if "--shot-choice" in args:  # build 24: the final choice cards
+		while not (snap.size() and String(snap[0]) == "choice"):
+			await get_tree().process_frame
+		await get_tree().create_timer(3.0).timeout
 	if "--shot-talk" in args:
 		while not (talk_showing and not fight_talk.is_empty() and fight_talk_t > 0.4):
 			await get_tree().process_frame
@@ -4825,6 +4830,7 @@ func _set_ghost(i: int) -> void:
 	ghost_light = null
 	ghost_of = i
 	print("ghost: ", i)
+	hud.set_ghost(i >= 0 and i == me(), NAMES[maxi(i, 0)], NAMES[1 - maxi(i, 0)])  # build 24: no weapons for a ghost
 	if i < 0:
 		return
 	var h: Node3D = heroes[i]

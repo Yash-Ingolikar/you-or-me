@@ -77,6 +77,11 @@ var code_edit: LineEdit
 var lobby_status: Label
 var colors: Array
 var fight_ui: Array = []     # hidden at the campfire
+var fight_bar: Control       # build 24: the weapon and power bar (hidden for a ghost)
+var ghost_on := false
+var ghost_card: PanelContainer
+var ghost_name: Label
+var ghost_line: Label
 var camp_label: Label
 var dev_panel: PanelContainer
 var names: Array
@@ -169,6 +174,7 @@ func setup(hero_names: Array, hero_colors: Array, hero_paths: Array) -> void:
 	banner.add_theme_constant_override("outline_size", 10)
 	# power meter above the weapon, ability, power and potion slots, bottom centre
 	var bottom := VBoxContainer.new()
+	fight_bar = bottom
 	root.add_child(bottom)
 	bottom.anchor_left = 0.5
 	bottom.anchor_right = 0.5
@@ -364,7 +370,7 @@ func _build_extras() -> void:
 	row.add_theme_constant_override("h_separation", 12)
 	row.add_theme_constant_override("v_separation", 10)
 	cv.add_child(row)
-	var subs := ["Ash gives his life", "Ana gives her life", "Neither of us dies", "We both go"]
+	var subs := ["Ana gives her life", "Ash gives his life", "Neither of us dies", "We both go"]
 	for k in Combat.PICKS.size():
 		var b := Button.new()
 		b.text = "%d.  %s\n%s" % [k + 1, Combat.PICKS[k], subs[k]]
@@ -893,6 +899,8 @@ func hurt() -> void:
 
 
 func update(snap: Array, me: int, max_hp: Array, delta: float, quality: String) -> void:
+	if ghost_on and fight_bar != null and fight_bar.visible:  # build 24: other screens turn the bar back on; a ghost keeps it off
+		fight_bar.visible = false
 	_tick_extras(delta)
 	banner_t -= delta
 	banner.visible = banner_t > 0.0
@@ -1180,6 +1188,43 @@ func _build_dev() -> void:
 	dev_panel.visible = false
 
 
+## Build 24 (Yash): a ghost can't fight, so its weapons and powers give way to a small card: rest in peace.
+func set_ghost(on: bool, who: String, partner: String) -> void:
+	ghost_on = on
+	if on and ghost_card == null:
+		ghost_card = _story_panel(16)
+		root.add_child(ghost_card)
+		ghost_card.anchor_left = 0.5
+		ghost_card.anchor_right = 0.5
+		ghost_card.anchor_top = 1.0
+		ghost_card.anchor_bottom = 1.0
+		ghost_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		ghost_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		ghost_card.offset_bottom = -22.0
+		ghost_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 2)
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ghost_card.add_child(box)
+		Storybook.ornament(box, "stars", Vector2(64, 22)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var rip := _label(box, 14, BRASS)
+		rip.text = "R . I . P"
+		_spaced(rip, 6)
+		ghost_name = Storybook.label(box, "", 30, INK, Storybook.serif())
+		ghost_line = _label(box, 15, INK_DIM)
+		for l in [rip, ghost_name, ghost_line]:
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			l.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if ghost_card != null:
+		ghost_card.visible = on
+		if on:
+			ghost_name.text = who
+			ghost_line.text = "Your light stays beside %s. Float with W A S D and watch over %s." % [partner,
+				"her" if partner == "Ana" else "him"]
+	if fight_bar != null:
+		fight_bar.visible = not on
+
+
 func toggle_dev() -> void:
 	dev_panel.visible = not dev_panel.visible
 
@@ -1241,8 +1286,9 @@ signal room_pressed
 signal room_closed
 signal loadout_toggled(weapon: String)
 
-const CHOICE_SUBS := ["Ash gives his life", "Ana gives her life", "Neither of us dies", "We both go"]
-const CHOICE_ICON := [[0], [1], [0, 1], [0, 1]]   # whose faces each card shows; the one who would die is grey
+const CHOICE_SUBS := ["Ana gives her life", "Ash gives his life", "Neither of us dies", "We both go"]
+const CHOICE_ICON := [[0, 1], [0, 1], [0, 1], [0, 1]]   # build 24: both faces on every card; the one who would die is grey
+const CHOICE_DIES := [[1], [0], [], [0, 1]]   # build 24 (Yash): "He stays" = Ana dies, "She stays" = Ash dies
 const VILLAIN_ICONS := {"hurl": "boulder", "slam": "slam", "charge": "dash", "puppets": "decoy", "skin": "shell"}
 
 var pause_box: Control
@@ -1708,7 +1754,8 @@ func speech(i: int, text: String, at: Vector2, a: float, who := "") -> void:
 	bb.tail.modulate.a = a
 	var sz := p.get_combined_minimum_size()
 	var vp := root.get_viewport().get_visible_rect().size
-	var x := clampf(at.x - sz.x * 0.5, 12.0, vp.x - sz.x - 12.0)
+	var left := 12.0 if not dev_panel.visible else dev_panel.position.x + dev_panel.size.x + 12.0  # build 24: never over the dev panel
+	var x := clampf(at.x - sz.x * 0.5, left, maxf(left, vp.x - sz.x - 12.0))
 	var y := clampf(at.y - sz.y - 22.0, 182.0 if i == 2 else 90.0, vp.y - sz.y - 120.0)  # the boss's: under his bar
 	p.position = Vector2(x, y)
 	bb.tail.position = Vector2(clampf(at.x, x + 18.0, x + sz.x - 18.0), y + sz.y - 12.0)
@@ -1796,7 +1843,7 @@ func _build_choice() -> void:
 			var fm := ShaderMaterial.new()
 			fm.shader = load("res://shaders/portrait.gdshader")
 			fm.set_shader_parameter("ring_color", colors[i])
-			fm.set_shader_parameter("grey", 1.0 if k == i or k == 3 else 0.0)  # whoever gives their life is grey
+			fm.set_shader_parameter("grey", 1.0 if i in CHOICE_DIES[k] else 0.0)  # whoever gives their life is grey
 			f.material = fm
 			f.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			faces.add_child(f)

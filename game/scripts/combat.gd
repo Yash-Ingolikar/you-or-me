@@ -1614,7 +1614,7 @@ func _resolve_choice() -> void:
 	events.append(["picks", a, b])
 	reveal_t = REVEAL_TIME
 	if a == b and a <= 1:  # the same hero gives their life; the survivor finishes him
-		sacrificed = a  # 0 = "He stays" (Ash), 1 = "She stays" (Ana)
+		sacrificed = ANA if a == 0 else ASH  # build 24 (Yash): "He stays" = Ash lives, Ana gives her life; "She stays" = the other way
 		finale = true
 		heroes[sacrificed].spirit = true
 		heroes[sacrificed].heal = false

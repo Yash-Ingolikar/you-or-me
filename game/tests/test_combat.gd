@@ -818,9 +818,9 @@ func _init() -> void:
 		esc = esc or ev[0] == "escape"
 	c.step(0.05)
 	check(esc and c.enemies.is_empty() and c.state in ["clear", "loot"], "the masked man escapes at 25% and Manali is clear")
-	# the choice: matching "She stays" -> Ana's spirit, Ash finishes him -> good ending
+	# the choice: matching "He stays" -> Ash lives, Ana's spirit; Ash finishes him -> good ending (build 24 meaning)
 	var finals := {}
-	for pair in [[1, 1], [0, 2], [2, 2], [3, 3]]:
+	for pair in [[0, 0], [0, 2], [2, 2], [3, 3]]:
 		c = fresh()
 		c.start_level(3)
 		c.setup([Vector2(33, 0), Vector2(0, -33)], [Vector2(-0.7, 4), Vector2(0.7, 4)], {}, 30.0)
@@ -845,8 +845,8 @@ func _init() -> void:
 			c.choose(0, 2)
 			c.choose(1, 2)
 		c.reveal_t = 0.0
-		if pair == [1, 1]:
-			check(c.state == "fight" and c.heroes[1].spirit and c.finale, "She stays: Ana becomes a spirit, the fight goes on")
+		if pair == [0, 0]:
+			check(c.state == "fight" and c.heroes[1].spirit and not c.heroes[0].spirit and c.finale, "He stays: Ana gives her life and becomes a spirit, the fight goes on")
 			c._hurt(1, 50.0)
 			check(c.heroes[1].hp == Combat.HERO_HP[1], "a spirit can't be hurt")
 			c._damage(kid, 5000.0, 0, Vector2.ZERO, 0.0, true, false, "stick")
@@ -871,7 +871,7 @@ func _init() -> void:
 						c.step(0.05)
 		finals[str(pair)] = c.ending
 	print("  endings: %s" % str(finals))
-	check(finals.get("[1, 1]") == "good_ana" and finals.get("[0, 2]") == "villain_puppet" and finals.get("[2, 2]") == "villain_puppet"
+	check(finals.get("[0, 0]") == "good_ana" and finals.get("[0, 2]") == "villain_puppet" and finals.get("[2, 2]") == "villain_puppet"
 		and finals.get("[3, 3]") == "villain_kill", "every ending can be reached, and different answers choose again")
 
 	# build 17: his kit, and the heroes the game plays must be beatable
