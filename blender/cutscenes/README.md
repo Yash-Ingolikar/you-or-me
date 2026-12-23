@@ -22,7 +22,7 @@ python cutscenes/finish.py /tmp/trap out/manali_trap_ana                        
 | `cubbon_morning.py` | Start of a new game, before Cubbon Park | storyboard |
 | `manali_trap.py` | Manali stage 2, when a hero is pinned (`--trapped ana` or `ash`) | story approved |
 | `train_to_mumbai.py` | Between Cubbon Park and Mumbai | storyboard |
-| `hampi_finale.py --film choice` | Hampi, before the final choice cards (`final_choice`) | story approved |
-| `hampi_finale.py --film sacrifice --gone ash\|ana` | After matching answers, before the last blow (`sacrifice_ash`, `sacrifice_ana`) | story approved |
-| `hampi_finale.py --film farewell --gone ash\|ana` | After the last blow, before the ending words (`ending_ash_dies`, `ending_ana_dies`) | story approved |
-| `hampi_finale.py --film puppets` / `together` | After the players win as the villain (`ending_puppets`, `ending_both_die`) | story approved |
+| `hampi_finale.py --film choice` | Hampi, before the final choice cards (`final_choice`) | delivered |
+| `hampi_finale.py --film sacrifice --gone ash\|ana` | After matching answers, before the last blow (`sacrifice_ash`, `sacrifice_ana`) | delivered |
+| `hampi_finale.py --film farewell --gone ash\|ana` | After the last blow, before the ending words (`ending_ash_dies`, `ending_ana_dies`) | delivered |
+| `hampi_finale.py --film puppets` / `together` | After the players win as the villain (`ending_puppets`, `ending_both_die`) | delivered |
