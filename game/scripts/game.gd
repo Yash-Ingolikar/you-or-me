@@ -4701,9 +4701,27 @@ var cut_after := Callable()     # what to show when it ends (the story card)
 ## shows its story card instead). Both PCs get the same event, so both start it together.
 ## Build 25: the Hampi finale films ship in a "films" folder beside the game (their own download, because one zip
 ## of everything is over the size the project folder takes). A film there wins over the one inside the game.
+var film_dirs: Array = []  # build 26: where the films download landed (looked up once)
+
+func _film_dirs() -> Array:
+	if film_dirs.is_empty():
+		# build 26 (Yash): Windows' "Extract all" puts the films one or two folders deeper
+		# (YouOrMe-finale-films/films/), so look there too: the game folder, each folder in it, and their "films".
+		var root := OS.get_executable_path().get_base_dir()
+		film_dirs = [root.path_join("films"), root]
+		for d in DirAccess.get_directories_at(root):
+			film_dirs.append(root.path_join(d).path_join("films"))
+			film_dirs.append(root.path_join(d))
+	return film_dirs
+
+
 func _film(path: String) -> VideoStream:
-	var ext := OS.get_executable_path().get_base_dir().path_join("films").path_join(path.get_file())
-	if FileAccess.file_exists(ext):
+	var ext := ""
+	for d: String in _film_dirs():
+		if FileAccess.file_exists(d.path_join(path.get_file())):
+			ext = d.path_join(path.get_file())
+			break
+	if ext != "":
 		var s := VideoStreamTheora.new()
 		s.file = ext
 		print("film from the films folder: ", path.get_file())
