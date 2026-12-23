@@ -1010,6 +1010,8 @@ def stage(t):
             b.inputs["Emission Strength"].default_value = 0.0
     motes(t, HP, HP, 0.0)
     key.data.color, fill.data.color = (0.78, 0.86, 1.0), (1.0, 0.60, 0.32)
+    for l_ in (key, fill, rim):
+        l_.data.energy = 0          # a lamp a shot does not set stays off, so a frame never depends on the one before it
     life.data.energy = 0
     pulse = 0.85 + 0.15 * math.sin(t * 2.6)
     set_cracks(GREEN, 5.0 * pulse)
